@@ -1265,6 +1265,11 @@ class WebApp:
                         slug = series_url.split("/anime/stream/")[-1].rstrip("/")
                         stream_path = "anime/stream"
                         base_url = config.ANIWORLD_TO
+                    elif config.ANIWORLD_TO in series_url and "/anime/" in series_url:
+                        # New aniworld.to URL scheme (v5): /anime/SLUG without /stream/
+                        slug = series_url.split("/anime/")[-1].rstrip("/").split("/")[0]
+                        stream_path = "anime"
+                        base_url = config.ANIWORLD_TO
                     elif "/serie/stream/" in series_url:
                         slug = series_url.split("/serie/stream/")[-1].rstrip("/")
                         # Use /serie/ as base for s.to now

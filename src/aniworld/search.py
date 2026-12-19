@@ -149,13 +149,34 @@ def search_anime(
         keyword = _validate_keyword(keyword)
 
     headers = {}
-    if site == "s.to":
-        search_url = f"{S_TO}/api/search/suggest?term={quote(keyword)}"
-        headers["X-Requested-With"] = "XMLHttpRequest"
-    else:
-        search_url = f"{ANIWORLD_TO}/ajax/seriesSearch?keyword={quote(keyword)}"
+    # AniWorld and s.to both use the /api/search/suggest endpoint now
+    # (the old /ajax/seriesSearch endpoint was removed by the site)
+    base = S_TO if site == "s.to" else ANIWORLD_TO
+    search_url = f"{base}/api/search/suggest?term={quote(keyword)}"
+    headers["X-Requested-With"] = "XMLHttpRequest"
 
     anime_list = fetch_anime_list(search_url, headers=headers)
+
+    # AniWorld returns {"counts": ..., "shows": [...], "episodes": [...], ...}
+    if site != "s.to" and isinstance(anime_list, dict):
+        shows = anime_list.get("shows", [])
+        anime_list = []
+        for show in shows:
+            link = (show.get("url") or "").lstrip("/")
+            # Normalize "/anime/SLUG" to a bare slug (backward compatible)
+            for prefix in ("anime/stream/", "anime/", "stream/"):
+                if link.startswith(prefix):
+                    link = link[len(prefix):]
+                    break
+            # Cover images: /media/images/channel/desktop/{poster}
+            poster = show.get("poster") or ""
+            cover = f"{ANIWORLD_TO}/media/images/channel/desktop/{poster}" if poster else ""
+            anime_list.append({
+                "name": show.get("name"),
+                "link": link,
+                "productionYear": show.get("year") or "",
+                "cover": cover,
+            })
 
     # For s.to, the response is {"shows": [...], "people": [], "genres": []}
     if site == "s.to" and isinstance(anime_list, dict):
@@ -228,14 +249,58 @@ def _clean_json_text(text: str) -> str:
 
 
 
-def fetch_popular_and_new_anime() -> Dict[str, List[Dict[str, str]]]:
+def _extract_poster_items(scope) -> List[Dict[str, str]]:
     """
-    Fetch HTML from AniWorld homepage for popular and new anime parsing.
+    Extract name/cover/link from ``a.v2-poster`` cards (new homepage layout).
 
-    Extracts anime titles and cover URLs from "Beliebt bei AniWorld" and "Neue Animes" sections.
+    Args:
+        scope: BeautifulSoup element containing the poster cards
 
     Returns:
-        Dictionary with 'popular' and 'new' keys containing lists of anime data
+        List of dictionaries with 'name', 'cover' and 'link' keys
+    """
+    items = []
+    seen = set()
+    if not scope:
+        return items
+
+    for poster in scope.find_all("a", class_="v2-poster"):
+        try:
+            name = None
+            title_span = poster.find("span", class_="v2-poster__title")
+            if title_span:
+                name = title_span.get("title") or title_span.get_text(strip=True)
+            if not name:
+                continue
+            # Remove leading rank number ("1. Name") injected by visually-hidden spans
+            name = re.sub(r"^\d+\.\s*", "", name).strip()
+
+            cover = ""
+            img = poster.find("img")
+            if img:
+                cover = img.get("src") or img.get("data-src") or ""
+                if cover.startswith("/"):
+                    cover = ANIWORLD_TO + cover
+
+            link = (poster.get("href") or "").lstrip("/")
+            for prefix in ("anime/stream/", "anime/", "stream/"):
+                if link.startswith(prefix):
+                    link = link[len(prefix):]
+                    break
+
+            if name and link not in seen:
+                seen.add(link)
+                items.append({"name": name, "cover": cover, "link": link})
+        except Exception:
+            continue
+
+    return items
+
+
+def _fetch_popular_and_new_anime_legacy() -> Dict[str, List[Dict[str, str]]]:
+    """
+    Fallback for the old AniWorld homepage layout
+    ("Beliebt bei AniWorld" / "Neue Animes" carousels).
     """
     try:
         response = requests.get(ANIWORLD_TO, timeout=DEFAULT_REQUEST_TIMEOUT)
@@ -271,6 +336,56 @@ def fetch_popular_and_new_anime() -> Dict[str, List[Dict[str, str]]]:
                 result["new"] = extract_anime_from_carousel(new_carousel)
 
         return result
+
+    except requests.RequestException as err:
+        logging.error("Failed to fetch AniWorld homepage: %s", err)
+        raise ValueError("Could not fetch homepage data") from err
+
+
+def fetch_popular_and_new_anime() -> Dict[str, List[Dict[str, str]]]:
+    """
+    Fetch popular and new anime from the AniWorld homepage.
+
+    Extracts titles and cover URLs from the "Angesagt" (trending) and
+    "Neu auf AniWorld" (new) sections of the new v2 homepage layout.
+    Falls back to the legacy carousel layout if the sections are missing.
+
+    Returns:
+        Dictionary with 'popular' and 'new' keys containing lists of anime data
+    """
+    try:
+        response = requests.get(ANIWORLD_TO, timeout=DEFAULT_REQUEST_TIMEOUT)
+        response.raise_for_status()
+
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        result = {"popular": [], "new": []}
+
+        # New v2 homepage layout: <section aria-labelledby="v2-trending-title">
+        # / <section aria-labelledby="v2-new-title">, each containing
+        # ul.v2-shelf__track > li > a.v2-poster cards.
+        trending_section = soup.find(
+            "section", attrs={"aria-labelledby": "v2-trending-title"}
+        )
+        new_section = soup.find(
+            "section", attrs={"aria-labelledby": "v2-new-title"}
+        )
+
+        if trending_section:
+            # Trending has tabs (Aktuell/Heute/Woche/Monat): use the active pane
+            active_pane = trending_section.find(
+                "div", class_="tab-pane fade show active"
+            ) or trending_section.find("div", class_="tab-pane")
+            result["popular"] = _extract_poster_items(active_pane or trending_section)
+
+        if new_section:
+            result["new"] = _extract_poster_items(new_section)
+
+        if result["popular"] or result["new"]:
+            return result
+
+        # Legacy layout fallback
+        return _fetch_popular_and_new_anime_legacy()
 
     except requests.RequestException as err:
         logging.error("Failed to fetch AniWorld homepage: %s", err)

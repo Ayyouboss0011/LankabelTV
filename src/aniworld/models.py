@@ -678,12 +678,20 @@ class Episode:
         try:
             episode_soup = BeautifulSoup(self.html.content, "html.parser")
 
-            german_title_div = episode_soup.find("span", class_="episodeGermanTitle")
-            english_title_div = episode_soup.find("small", class_="episodeEnglishTitle")
-
+            # New layout (aniworld.to v5): <span class="episode-title__main">
+            main_title_span = episode_soup.find("span", class_="episode-title__main")
             german_title = (
-                german_title_div.get_text(strip=True) if german_title_div else ""
+                main_title_span.get_text(" ", strip=True) if main_title_span else ""
             )
+
+            # Legacy layout classes
+            if not german_title:
+                german_title_div = episode_soup.find("span", class_="episodeGermanTitle")
+                german_title = (
+                    german_title_div.get_text(strip=True) if german_title_div else ""
+                )
+
+            english_title_div = episode_soup.find("small", class_="episodeEnglishTitle")
             english_title = (
                 english_title_div.get_text(strip=True) if english_title_div else ""
             )
@@ -773,18 +781,19 @@ class Episode:
         try:
             episode_soup = BeautifulSoup(self.html.content, "html.parser")
 
-            # Check for s.to structure
+            language_codes = set()
+
+            # 1. New link-box layout (aniworld.to v5 + s.to v4/v5):
+            #    every provider button carries its language as data-language-id
+            provider_buttons = episode_soup.find_all("button", class_="link-box")
+            for button in provider_buttons:
+                lang_key = button.get("data-language-id")
+                if lang_key and lang_key.isdigit():
+                    language_codes.add(int(lang_key))
+
+            # 2. s.to-specific fallbacks: SVG flag icons + hoster navigation
             if self.site == "s.to":
-                language_codes = set()
-                
-                # 1. Try new link-box buttons
-                provider_buttons = episode_soup.find_all("button", class_="link-box")
-                for button in provider_buttons:
-                    lang_key = button.get("data-language-id")
-                    if lang_key and lang_key.isdigit():
-                        language_codes.add(int(lang_key))
-                
-                # 2. Try SVG flag icons
+                # Try SVG flag icons
                 svg_flags = episode_soup.find_all("svg", class_=lambda x: x and "svg-flag-" in x)
                 for svg in svg_flags:
                     svg_class = " ".join(svg.get("class", []))
@@ -795,7 +804,7 @@ class Episode:
                     elif "svg-flag-japanese" in svg_class or "svg-flag-sub" in svg_class:
                         language_codes.add(3)
 
-                # 3. Try hoster-tabs/selection areas
+                # Try hoster-tabs/selection areas
                 hoster_nav = episode_soup.find("div", class_="hoster-nav")
                 if hoster_nav:
                     lang_links = hoster_nav.find_all("a", class_="language-link")
@@ -810,8 +819,8 @@ class Episode:
                         if lang_key and lang_key.isdigit():
                             language_codes.add(int(lang_key))
 
-                if language_codes:
-                    return sorted(list(language_codes))
+            if language_codes:
+                return sorted(list(language_codes))
 
             change_language_box = episode_soup.find("div", class_="changeLanguageBox")
 
@@ -858,70 +867,76 @@ class Episode:
             soup = BeautifulSoup(self.html.content, "html.parser")
             providers = {}
 
-            # Handle s.to structure (new and legacy)
+            # 1. New link-box layout (aniworld.to v5 + s.to v4/v5)
+            provider_buttons = soup.find_all("button", class_="link-box")
+            for button in provider_buttons:
+                redirect_path = button.get("data-play-url")
+                lang_key_str = button.get("data-language-id")
+                
+                # Try data-provider-name first as it's the most reliable
+                provider_name = button.get("data-provider-name")
+                
+                if not provider_name:
+                    # Try different span classes or text content
+                    provider_name_span = button.find("span", class_="ms-1") or button.find("span", class_="provider-name")
+                    if provider_name_span:
+                        provider_name = provider_name_span.get_text(strip=True)
+                    else:
+                        # Fallback to direct button text
+                        provider_name = button.get_text(strip=True)
+                
+                if provider_name:
+                    provider_name = self._normalize_provider_name(provider_name)
+
+                if redirect_path and lang_key_str and lang_key_str.isdigit() and provider_name:
+                    lang_key = int(lang_key_str)
+                    redirect_url = f"{self.base_url}{redirect_path}"
+                    if provider_name not in providers: providers[provider_name] = {}
+                    providers[provider_name][lang_key] = redirect_url
+
+            if providers:
+                logging.debug(
+                    'Available providers for "%s" (link-box layout):\n%s',
+                    self.anime_title,
+                    json.dumps(providers, indent=2),
+                )
+                return providers
+
+            # 2. s.to legacy structures (hoster-nav / episodeLink tabs)
             if self.site == "s.to":
-                # 1. New Link-box structure (v4 layout)
-                provider_buttons = soup.find_all("button", class_="link-box")
-                for button in provider_buttons:
-                    redirect_path = button.get("data-play-url")
-                    lang_key_str = button.get("data-language-id")
-                    
-                    # Try data-provider-name first as it's the most reliable
-                    provider_name = button.get("data-provider-name")
-                    
-                    if not provider_name:
-                        # Try different span classes or text content
-                        provider_name_span = button.find("span", class_="ms-1") or button.find("span", class_="provider-name")
-                        if provider_name_span:
-                            provider_name = provider_name_span.get_text(strip=True)
-                        else:
-                            # Fallback to direct button text
-                            provider_name = button.get_text(strip=True)
-                    
-                    if provider_name:
-                        provider_name = self._normalize_provider_name(provider_name)
-
-                    if redirect_path and lang_key_str and lang_key_str.isdigit() and provider_name:
-                        lang_key = int(lang_key_str)
-                        redirect_url = f"{self.base_url}{redirect_path}"
-                        if provider_name not in providers: providers[provider_name] = {}
-                        providers[provider_name][lang_key] = redirect_url
-
-                # 2. Try 'hoster-nav' structure (Alternative s.to layout / legacy v3)
-                if not providers:
-                    # Check for links inside .hoster-nav or directly in list items
-                    hoster_tabs = soup.find_all("li", class_=re.compile(r"hoster-tab|episodeLink"))
-                    for tab in hoster_tabs:
-                        link = tab.find("a", href=True)
-                        if link:
-                            # Usually contains provider name in text or img alt
-                            provider_name = link.get_text(strip=True)
-                            img = link.find("img")
-                            if img and img.get("alt"):
-                                provider_name = img["alt"]
+                # Try 'hoster-nav' structure (Alternative s.to layout / legacy v3)
+                hoster_tabs = soup.find_all("li", class_=re.compile(r"hoster-tab|episodeLink"))
+                for tab in hoster_tabs:
+                    link = tab.find("a", href=True)
+                    if link:
+                        # Usually contains provider name in text or img alt
+                        provider_name = link.get_text(strip=True)
+                        img = link.find("img")
+                        if img and img.get("alt"):
+                            provider_name = img["alt"]
+                        
+                        if provider_name:
+                            provider_name = self._normalize_provider_name(provider_name)
+                        
+                        redirect_path = link["href"]
+                        
+                        # Try to extract language key from parent element or data attributes
+                        lang_key_str = tab.get("data-lang-key") or link.get("data-lang-key")
+                        if not lang_key_str:
+                            # Fallback: check if we're in a specific language section
+                            parent_section = tab.find_parent("div", class_="changeLanguageBox")
+                            if parent_section:
+                                # This is a bit more complex, for now we try to find the active language icon
+                                pass
+                        
+                        lang_key = int(lang_key_str) if lang_key_str and lang_key_str.isdigit() else 1
+                        
+                        if provider_name and redirect_path:
+                            redirect_url = f"{self.base_url}{redirect_path}"
+                            if provider_name not in providers: providers[provider_name] = {}
+                            providers[provider_name][lang_key] = redirect_url
                             
-                            if provider_name:
-                                provider_name = self._normalize_provider_name(provider_name)
-                            
-                            redirect_path = link["href"]
-                            
-                            # Try to extract language key from parent element or data attributes
-                            lang_key_str = tab.get("data-lang-key") or link.get("data-lang-key")
-                            if not lang_key_str:
-                                # Fallback: check if we're in a specific language section
-                                parent_section = tab.find_parent("div", class_="changeLanguageBox")
-                                if parent_section:
-                                    # This is a bit more complex, for now we try to find the active language icon
-                                    pass
-                            
-                            lang_key = int(lang_key_str) if lang_key_str and lang_key_str.isdigit() else 1
-                            
-                            if provider_name and redirect_path:
-                                redirect_url = f"{self.base_url}{redirect_path}"
-                                if provider_name not in providers: providers[provider_name] = {}
-                                providers[provider_name][lang_key] = redirect_url
-                                
-                # 3. Try to find the active language and assign it to providers that have no lang_key
+                # Try to find the active language and assign it to providers that have no lang_key
                 # This is important if s.to only lists providers for the currently selected language tab
                 if providers:
                     # Find active language in hoster-nav
@@ -967,7 +982,7 @@ class Episode:
                     )
                     return providers
 
-            # Default / AniWorld structure
+            # 3. Default / legacy AniWorld structure (episodeLink list items)
             episode_links = soup.find_all(
                 "li", class_=lambda x: x and x.startswith("episodeLink")
             )
@@ -1322,13 +1337,14 @@ class Episode:
             self.redirect_link = None
             return None
 
-    def _resolve_s_to_redirect(self) -> Optional[str]:
+    def _resolve_redirect_gate(self) -> Optional[str]:
         """
-        Resolve an s.to ``/r?t=...`` redirect through the new session/CSRF gate.
+        Resolve a ``/r?t=...`` redirect through the session/CSRF gate.
 
-        s.to no longer 302-redirects on a plain GET: the redirect URL serves a
-        frame-bridge page and the hoster URL is only returned by a form POST to
-        ``/r`` (with the session-bound CSRF token and the redirect token).
+        AniWorld.to and s.to no longer 302-redirect on a plain GET: the
+        redirect URL serves a frame-bridge page and the hoster URL is only
+        returned by a form POST to ``/r`` (with the session-bound CSRF token
+        and the redirect token).
 
         Returns:
             Hoster embed URL or None if the gate could not be resolved
@@ -1348,7 +1364,7 @@ class Episode:
             soup = BeautifulSoup(page_response.content, "html.parser")
             csrf_input = soup.select_one("#player-prepare-form input[name='_token']")
             if not csrf_input or not csrf_input.get("value"):
-                logging.debug("s.to redirect gate form not found on %s", self.link)
+                logging.debug("Redirect gate form not found on %s", self.link)
                 return None
 
             # 2) Raw redirect token from the /r?t=... URL (URL-decoded)
@@ -1380,10 +1396,10 @@ class Episode:
                 return match.group(1)
 
             logging.warning(
-                "s.to redirect gate returned no location (status %s)", response.status_code
+                "Redirect gate returned no location (status %s)", response.status_code
             )
         except Exception as err:
-            logging.error("Failed to resolve s.to redirect gate: %s", err)
+            logging.error("Failed to resolve redirect gate: %s", err)
 
         return None
 
@@ -1401,14 +1417,14 @@ class Episode:
             logging.warning("No redirect link available for embedded link extraction")
             return None
 
-        # s.to guards its redirects behind a session/CSRF gate now
-        if self.site == "s.to" and "/r?" in self.redirect_link:
-            resolved = self._resolve_s_to_redirect()
+        # AniWorld.to and s.to guard their redirects behind a session/CSRF gate
+        if "/r?" in self.redirect_link:
+            resolved = self._resolve_redirect_gate()
             if resolved:
                 self.embeded_link = resolved
                 return self.embeded_link
             logging.warning(
-                "s.to redirect gate resolution failed for '%s', falling back to plain redirect",
+                "Redirect gate resolution failed for '%s', falling back to plain redirect",
                 self.redirect_link,
             )
 
@@ -1863,6 +1879,22 @@ def get_anime_title_from_html(
                     return title_span.get_text(strip=True)
                 return title_div.get_text(strip=True)
         else:  # aniworld.to (default)
+            # New layout (v5): series info card on episode pages
+            info_title = soup.find("h2", class_="series-info-card__title")
+            if info_title:
+                info_link = info_title.find("a")
+                if info_link:
+                    return info_link.get_text(strip=True)
+                info_text = info_title.get_text(strip=True)
+                if info_text:
+                    return info_text
+
+            # New layout (v5): hero title on series pages
+            hero_title = soup.find("h1", class_="series-hero__title")
+            if hero_title:
+                return hero_title.get_text(strip=True)
+
+            # Legacy layout
             title_div = soup.find("div", class_="series-title")
 
         if title_div:

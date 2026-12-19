@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""End-to-end test: aniworld.to v5 layout support (search, episodes, providers, gate, titles)."""
+import sys, json, logging
+sys.path.insert(0, "src")
+logging.basicConfig(level=logging.WARNING)
+
+results = []
+def check(name, ok, detail=""):
+    results.append((name, ok, detail))
+    print(("PASS" if ok else "FAIL"), "-", name, ("| " + str(detail)[:200] if detail else ""))
+
+# ---------- 1. Search ----------
+from aniworld.search import search_anime, fetch_popular_and_new_anime
+res = search_anime(keyword="bocchi", only_return=True, site="aniworld.to")
+check("search returns list", isinstance(res, list) and len(res) > 0, f"{len(res) if isinstance(res, list) else res} results")
+if isinstance(res, list) and res:
+    first = res[0]
+    check("search item fields", first.get("name") == "Bocchi the Rock!" and first.get("link") == "bocchi-the-rock", first)
+    check("search cover", str(first.get("cover", "")).startswith("https://aniworld.to/media/images/channel/desktop/"), first.get("cover"))
+
+res_jjk = search_anime(keyword="jujutsu", only_return=True, site="aniworld.to")
+check("search jujutsu new slug", isinstance(res_jjk, list) and res_jjk and res_jjk[0].get("link") == "jujutsu-kaisen-anime", res_jjk[:1] if isinstance(res_jjk, list) else res_jjk)
+
+# ---------- 2. Episode parsing (old + new URL format) ----------
+from aniworld.models import Episode, get_anime_title_from_html
+import requests as req
+
+for label, url in [
+    ("old /anime/stream/ URL", "https://aniworld.to/anime/stream/bocchi-the-rock/staffel-1/episode-1"),
+    ("new /anime/ URL", "https://aniworld.to/anime/bocchi-the-rock/staffel-1/episode-1"),
+]:
+    ep = Episode(link=url)
+    ep.auto_fill_details()
+    check(f"{label}: languages", ep.language == [2, 3], ep.language)
+    check(f"{label}: providers", set(ep.provider_name) == {"VOE", "Doodstream", "Filemoon", "Vidmoly"}, ep.provider_name)
+    check(f"{label}: anime title", ep.anime_title == "Bocchi the Rock!", ep.anime_title)
+    check(f"{label}: german episode title", "Rolling Bocchi" in (ep.title_german or ""), ep.title_german)
+
+    # redirect + gate
+    ep._selected_language = "German Sub"
+    ep._selected_provider = "VOE"
+    redir = ep.get_redirect_link()
+    check(f"{label}: redirect link /r?t=", bool(redir) and "/r?t=" in redir, redir[:80] if redir else None)
+    emb = ep.get_embeded_link()
+    check(f"{label}: embedded link via gate", bool(emb) and "voe.sx" in emb, emb)
+
+    # title extraction helper
+    title = get_anime_title_from_html(ep.html, "aniworld.to")
+    check(f"{label}: get_anime_title_from_html", title == "Bocchi the Rock!", title)
+
+# ---------- 3. Direct link (VOE) ----------
+ep = Episode(link="https://aniworld.to/anime/bocchi-the-rock/staffel-1/episode-1")
+ep.auto_fill_details()
+direct = ep.get_direct_link(provider="VOE", language="German Sub")
+check("direct link VOE", bool(direct) and direct.startswith("http"), direct)
+
+# ---------- 4. Season counts ----------
+from aniworld.common import get_season_episode_count
+counts = get_season_episode_count("bocchi-the-rock", "https://aniworld.to/anime/stream/bocchi-the-rock")
+check("season episode count S1=12", counts.get(1) == 12, counts)
+counts2 = get_season_episode_count("hell-teacher-jigoku-sensei-nube", "https://aniworld.to/anime/stream/hell-teacher-jigoku-sensei-nube")
+check("multi-season count S1=13,S2>0", counts2.get(1) == 13 and counts2.get(2, 0) > 0, counts2)
+
+# ---------- 5. Popular/New homepage ----------
+pn = fetch_popular_and_new_anime()
+check("popular items", len(pn.get("popular", [])) >= 5, f"{len(pn.get('popular', []))} popular")
+check("new items", len(pn.get("new", [])) >= 3, f"{len(pn.get('new', []))} new")
+if pn.get("popular"):
+    p0 = pn["popular"][0]
+    check("popular item fields", bool(p0.get("name")) and str(p0.get("cover","")).startswith("https://"), p0)
+
+# ---------- Summary ----------
+failed = [r for r in results if not r[1]]
+print("=" * 60)
+print(f"{len(results) - len(failed)}/{len(results)} passed")
+sys.exit(1 if failed else 0)
