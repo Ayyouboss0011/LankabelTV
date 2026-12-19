@@ -101,6 +101,20 @@ if isinstance(sto_eps, list) and sto_eps:
     unique_slugs = {e["series_url"] for e in sto_eps}
     check("sto episodes deduped per series", len(unique_slugs) == len(sto_eps), f"{len(unique_slugs)}/{len(sto_eps)}")
 
+# ---------- 7. MegaKino movies (front page "Movies" shelf) ----------
+from aniworld.search import fetch_megakino_new_movies
+
+mk = fetch_megakino_new_movies(limit=6)
+check("megakino movies list", isinstance(mk, list) and len(mk) > 0, f"{len(mk) if isinstance(mk, list) else mk}")
+if isinstance(mk, list) and mk:
+    m0 = mk[0]
+    check(
+        "megakino movie fields",
+        m0.get("media_type") == "movie" and str(m0.get("url", "")).startswith("http") and bool(m0.get("name")),
+        {k: m0.get(k) for k in ("name", "year", "url", "media_type")},
+    )
+    check("megakino movie cover", str(m0.get("cover", "")).startswith("http"), m0.get("cover"))
+
 # ---------- Summary ----------
 failed = [r for r in results if not r[1]]
 print("=" * 60)

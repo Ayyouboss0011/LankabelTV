@@ -11,10 +11,10 @@ export const Search = {
         searchInput: document.getElementById('search-input'),
         searchBtn: document.getElementById('search-btn'),
         resultsContainer: document.getElementById('results-container'),
-        popularAnimeGrid: document.getElementById('popular-anime-grid'),
-        newAnimeGrid: document.getElementById('new-anime-grid'),
-        stoEpisodeGrid: document.getElementById('sto-episode-grid'),
-        stoEpisodeSection: document.getElementById('sto-episodes-section'),
+        seriesAnimeGrid: document.getElementById('series-anime-grid'),
+        seriesAnimeSection: document.getElementById('series-anime-section'),
+        moviesGrid: document.getElementById('movies-grid'),
+        moviesSection: document.getElementById('movies-section'),
         popularNewSections: document.getElementById('popular-new-sections'),
         homeLoading: document.getElementById('home-loading'),
         homeError: document.getElementById('home-error'),
@@ -210,22 +210,29 @@ export const Search = {
         try {
             const data = await API.getPopularNew();
             if (data.success) {
-                this.elements.popularAnimeGrid.innerHTML = '';
-                this.elements.newAnimeGrid.innerHTML = '';
-                (data.popular || []).slice(0, 8).forEach(anime => {
-                    this.elements.popularAnimeGrid.appendChild(this.createHomeAnimeCard(anime));
-                });
-                (data.new || []).slice(0, 8).forEach(anime => {
-                    this.elements.newAnimeGrid.appendChild(this.createHomeAnimeCard(anime));
-                });
-                if (this.elements.stoEpisodeGrid) {
-                    this.elements.stoEpisodeGrid.innerHTML = '';
-                    const stoEpisodes = data.sto_episodes || [];
-                    stoEpisodes.slice(0, 16).forEach(ep => {
-                        this.elements.stoEpisodeGrid.appendChild(this.createStoEpisodeCard(ep));
+                // Shelf 1: "Series / Anime" — series first, then anime
+                const combinedGrid = this.elements.seriesAnimeGrid;
+                if (combinedGrid) {
+                    combinedGrid.innerHTML = '';
+                    (data.series || []).slice(0, 12).forEach(ep => {
+                        combinedGrid.appendChild(this.createStoEpisodeCard(ep));
                     });
-                    if (this.elements.stoEpisodeSection) {
-                        this.elements.stoEpisodeSection.style.display = stoEpisodes.length ? '' : 'none';
+                    (data.anime || []).slice(0, 8).forEach(anime => {
+                        combinedGrid.appendChild(this.createHomeAnimeCard(anime));
+                    });
+                }
+                if (this.elements.seriesAnimeSection) {
+                    const hasContent = (data.series || []).length || (data.anime || []).length;
+                    this.elements.seriesAnimeSection.style.display = hasContent ? '' : 'none';
+                }
+                // Shelf 2: "Movies" (MegaKino)
+                if (this.elements.moviesGrid) {
+                    this.elements.moviesGrid.innerHTML = '';
+                    (data.movies || []).slice(0, 12).forEach(movie => {
+                        this.elements.moviesGrid.appendChild(this.createMovieCard(movie));
+                    });
+                    if (this.elements.moviesSection) {
+                        this.elements.moviesSection.style.display = (data.movies || []).length ? '' : 'none';
                     }
                 }
                 this.elements.popularNewSections.style.display = 'block';
@@ -274,7 +281,10 @@ export const Search = {
         card.className = 'home-anime-card';
         const fullTitle = String(anime.name || anime.title || '');
         const shortTitle = this.shortenTitle(fullTitle);
-        card.href = `?q=${encodeURIComponent(fullTitle)}#search`;
+        const seriesUrl = anime.link
+            ? `https://aniworld.to/anime/${anime.link}`
+            : anime.url || '#';
+        card.href = seriesUrl;
         card.title = fullTitle;
         const coverUrl = typeof anime.cover === 'string'
             ? anime.cover.replace('_150x225.png', '_220x330.png')
@@ -283,19 +293,21 @@ export const Search = {
         card.innerHTML = `
             <span class="home-anime-cover">
                 ${coverUrl
-                    ? `<img src="${coverUrl}" alt="${escapeAttr(fullTitle)} poster" width="220" height="330" loading="lazy">`
+                    ? `<img src="${escapeAttr(coverUrl)}" alt="${escapeAttr(fullTitle)} poster" width="220" height="330" loading="lazy">`
                     : `<span class="no-poster" aria-hidden="true"><i class="fas fa-film"></i></span>`}
+                <span class="type-badge type-anime">Anime</span>
             </span>
             <span class="home-anime-title">${escapeHtml(shortTitle)}</span>
         `;
 
         this.attachImageFallback(card.querySelector('.home-anime-cover'), coverUrl);
 
-        card.setAttribute('aria-label', `Search for ${fullTitle}`);
+        card.setAttribute('aria-label', `${fullTitle} – open download dialog`);
         card.addEventListener('click', (event) => {
             event.preventDefault();
-            if (this.elements.searchInput) this.elements.searchInput.value = fullTitle;
-            this.performSearch();
+            if (window.showDownloadModal) {
+                window.showDownloadModal(fullTitle, 'Anime', seriesUrl);
+            }
         });
         return card;
     },
@@ -314,11 +326,11 @@ export const Search = {
                 ${coverUrl
                     ? `<img src="${escapeAttr(coverUrl)}" alt="${escapeAttr(fullTitle)} poster" width="220" height="330" loading="lazy">`
                     : `<span class="no-poster" aria-hidden="true"><i class="fas fa-film"></i></span>`}
+                <span class="type-badge type-serie">Serie</span>
                 <span class="sto-episode-badge">${escapeHtml(badge)}</span>
             </span>
             <span class="home-anime-title">${escapeHtml(this.shortenTitle(fullTitle))}</span>
             <span class="sto-episode-meta">
-                <span class="site-badge sto-site-badge">S.to</span>
                 ${ep.date ? `<span class="sto-episode-date">${escapeHtml(ep.date)}</span>` : ''}
             </span>
         `;
@@ -330,6 +342,40 @@ export const Search = {
             event.preventDefault();
             if (window.showDownloadModal && ep.series_url) {
                 window.showDownloadModal(fullTitle, 'Series', ep.series_url);
+            }
+        });
+        return card;
+    },
+
+    createMovieCard(movie) {
+        const card = document.createElement('a');
+        card.className = 'home-anime-card movie-card';
+        const fullTitle = String(movie.name || movie.title || '');
+        const year = movie.year ? String(movie.year) : '';
+        card.href = movie.url || '#';
+        card.title = year ? `${fullTitle} (${year})` : fullTitle;
+        const coverUrl = typeof movie.cover === 'string' ? movie.cover : '';
+
+        card.innerHTML = `
+            <span class="home-anime-cover">
+                ${coverUrl
+                    ? `<img src="${escapeAttr(coverUrl)}" alt="${escapeAttr(fullTitle)} poster" width="220" height="330" loading="lazy">`
+                    : `<span class="no-poster" aria-hidden="true"><i class="fas fa-film"></i></span>`}
+                <span class="type-badge type-movie">Film</span>
+            </span>
+            <span class="home-anime-title">${escapeHtml(this.shortenTitle(fullTitle))}</span>
+            <span class="sto-episode-meta">
+                ${year ? `<span class="sto-episode-date">${escapeHtml(year)}</span>` : ''}
+            </span>
+        `;
+
+        this.attachImageFallback(card.querySelector('.home-anime-cover'), coverUrl);
+
+        card.setAttribute('aria-label', `${fullTitle}${year ? ' ' + year : ''} – open download dialog`);
+        card.addEventListener('click', (event) => {
+            event.preventDefault();
+            if (window.showDownloadModal && movie.url) {
+                window.showDownloadModal(fullTitle, 'Movie', movie.url);
             }
         });
         return card;

@@ -330,6 +330,17 @@ class MegakinoClient:
         response = self._request("POST", MEGAKINO_SEARCH_PATH, data=data)
         return self._parse_search_results(response.text)
 
+    def get_recent(self) -> List[Dict[str, Any]]:
+        """
+        Parse the "Zuletzt hinzugefügt" (recently added) shelf from the
+        MegaKino homepage. Newest entries first.
+
+        Returns:
+            List of result dicts with the same shape as search() results
+        """
+        response = self._request("GET", "/")
+        return self._parse_search_results(response.text)
+
     def _parse_search_results(self, html: str) -> List[Dict[str, Any]]:
         soup = BeautifulSoup(html, "html.parser")
         results: List[Dict[str, Any]] = []

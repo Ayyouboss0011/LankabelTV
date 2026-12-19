@@ -520,6 +520,47 @@ def fetch_sto_new_episodes(limit: int = 16) -> List[Dict]:
         return cached["items"][:limit]
 
 
+# Cache for MegaKino's recent additions shelf (10 min TTL)
+_MEGAKINO_MOVIES_CACHE: Dict[str, Any] = {"ts": 0.0, "items": []}
+_MEGAKINO_MOVIES_TTL = 600
+
+
+def fetch_megakino_new_movies(limit: int = 12) -> List[Dict]:
+    """
+    Fetch recently added MOVIES from MegaKino's homepage shelf
+    ("Zuletzt hinzugefügt"), filtered to media_type == "movie".
+
+    Uses the MegaKinoClient (handles the JS token challenge and domain
+    rotations). Cached for 10 minutes; serves the stale cache on failure.
+
+    Args:
+        limit: Maximum number of movies to return
+
+    Returns:
+        List of movie dicts (name/year/url/cover/description/media_type/genres)
+    """
+    now = time.time()
+    cache = _MEGAKINO_MOVIES_CACHE
+    if cache["items"] and now - cache["ts"] < _MEGAKINO_MOVIES_TTL:
+        return cache["items"][:limit]
+
+    try:
+        from .megakino.megakino import MegakinoClient
+
+        client = MegakinoClient()
+        results = client.get_recent()
+        movies = [r for r in results if r.get("media_type") == "movie"][:limit]
+
+        cache["ts"] = now
+        cache["items"] = movies
+        return movies
+
+    except Exception as err:
+        logging.error("Failed to fetch MegaKino new movies: %s", err)
+        # Serve stale cache on failure instead of nothing
+        return cache["items"][:limit]
+
+
 def extract_anime_from_carousel(carousel_div):
     """
     Extract anime data from a carousel div section.
