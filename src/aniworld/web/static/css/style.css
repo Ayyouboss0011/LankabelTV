@@ -855,6 +855,43 @@ h3 {
   -webkit-line-clamp: 2;
 }
 
+.sto-episode-card .home-anime-cover {
+  position: relative;
+}
+
+.sto-episode-badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  z-index: 1;
+  padding: 2px 8px;
+  border: 1px solid var(--color-rule-2);
+  border-radius: 999px;
+  background: rgba(16, 23, 35, 0.88);
+  color: #fff;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sto-episode-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3xs, 4px);
+  margin-top: var(--space-3xs, 4px);
+  color: var(--color-ink-3);
+  font-size: var(--text-xs);
+}
+
+.sto-site-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+}
+
 .anime-card {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);

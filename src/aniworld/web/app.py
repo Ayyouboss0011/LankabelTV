@@ -1404,14 +1404,23 @@ class WebApp:
         def api_popular_new():
             """Get popular and new anime endpoint."""
             try:
-                from ..search import fetch_popular_and_new_anime
+                from ..search import fetch_popular_and_new_anime, fetch_sto_new_episodes
 
                 anime_data = fetch_popular_and_new_anime()
+
+                # Recently added episodes from serienstream.to (optional shelf)
+                sto_episodes = []
+                try:
+                    sto_episodes = fetch_sto_new_episodes(limit=16)
+                except Exception as e:
+                    logging.warning(f"Failed to fetch s.to new episodes: {e}")
+
                 return jsonify(
                     {
                         "success": True,
                         "popular": anime_data.get("popular", []),
                         "new": anime_data.get("new", []),
+                        "sto_episodes": sto_episodes,
                     }
                 )
             except Exception as e:

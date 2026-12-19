@@ -13,6 +13,8 @@ export const Search = {
         resultsContainer: document.getElementById('results-container'),
         popularAnimeGrid: document.getElementById('popular-anime-grid'),
         newAnimeGrid: document.getElementById('new-anime-grid'),
+        stoEpisodeGrid: document.getElementById('sto-episode-grid'),
+        stoEpisodeSection: document.getElementById('sto-episodes-section'),
         popularNewSections: document.getElementById('popular-new-sections'),
         homeLoading: document.getElementById('home-loading'),
         homeError: document.getElementById('home-error'),
@@ -216,6 +218,16 @@ export const Search = {
                 (data.new || []).slice(0, 8).forEach(anime => {
                     this.elements.newAnimeGrid.appendChild(this.createHomeAnimeCard(anime));
                 });
+                if (this.elements.stoEpisodeGrid) {
+                    this.elements.stoEpisodeGrid.innerHTML = '';
+                    const stoEpisodes = data.sto_episodes || [];
+                    stoEpisodes.slice(0, 16).forEach(ep => {
+                        this.elements.stoEpisodeGrid.appendChild(this.createStoEpisodeCard(ep));
+                    });
+                    if (this.elements.stoEpisodeSection) {
+                        this.elements.stoEpisodeSection.style.display = stoEpisodes.length ? '' : 'none';
+                    }
+                }
                 this.elements.popularNewSections.style.display = 'block';
                 UI.showHomeContent();
             } else {
@@ -284,6 +296,41 @@ export const Search = {
             event.preventDefault();
             if (this.elements.searchInput) this.elements.searchInput.value = fullTitle;
             this.performSearch();
+        });
+        return card;
+    },
+
+    createStoEpisodeCard(ep) {
+        const card = document.createElement('a');
+        card.className = 'home-anime-card sto-episode-card';
+        const fullTitle = String(ep.name || '');
+        const badge = `S${String(ep.season ?? 0).padStart(2, '0')}E${String(ep.episode ?? 0).padStart(2, '0')}`;
+        card.href = ep.series_url || '#';
+        card.title = `${fullTitle} – ${badge}${ep.date ? ' · ' + ep.date : ''}`;
+        const coverUrl = typeof ep.cover === 'string' ? ep.cover : '';
+
+        card.innerHTML = `
+            <span class="home-anime-cover">
+                ${coverUrl
+                    ? `<img src="${escapeAttr(coverUrl)}" alt="${escapeAttr(fullTitle)} poster" width="220" height="330" loading="lazy">`
+                    : `<span class="no-poster" aria-hidden="true"><i class="fas fa-film"></i></span>`}
+                <span class="sto-episode-badge">${escapeHtml(badge)}</span>
+            </span>
+            <span class="home-anime-title">${escapeHtml(this.shortenTitle(fullTitle))}</span>
+            <span class="sto-episode-meta">
+                <span class="site-badge sto-site-badge">S.to</span>
+                ${ep.date ? `<span class="sto-episode-date">${escapeHtml(ep.date)}</span>` : ''}
+            </span>
+        `;
+
+        this.attachImageFallback(card.querySelector('.home-anime-cover'), coverUrl);
+
+        card.setAttribute('aria-label', `${fullTitle} ${badge} – open download dialog`);
+        card.addEventListener('click', (event) => {
+            event.preventDefault();
+            if (window.showDownloadModal && ep.series_url) {
+                window.showDownloadModal(fullTitle, 'Series', ep.series_url);
+            }
         });
         return card;
     }

@@ -1,10 +1,11 @@
 import json
 import html
+import time
 import webbrowser
 from urllib.parse import quote
 import logging
 import re
-from typing import List, Dict, Optional, Union
+from typing import List, Dict, Optional, Union, Any, Tuple
 from functools import lru_cache
 from concurrent.futures import ThreadPoolExecutor
 
@@ -390,6 +391,133 @@ def fetch_popular_and_new_anime() -> Dict[str, List[Dict[str, str]]]:
     except requests.RequestException as err:
         logging.error("Failed to fetch AniWorld homepage: %s", err)
         raise ValueError("Could not fetch homepage data") from err
+
+
+# Cache for s.to new episodes (the source page is cached ~5 min site-side)
+_STO_NEW_EPISODES_CACHE: Dict[str, Any] = {"ts": 0.0, "items": []}
+_STO_COVER_CACHE: Dict[str, Tuple[str, float]] = {}
+_STO_NEW_EPISODES_TTL = 300
+_STO_COVER_TTL = 1800
+
+
+def _fetch_sto_cover(series_url: str) -> str:
+    """
+    Fetch the poster cover URL for an s.to series page (cached for 30 min).
+
+    Args:
+        series_url: Full URL of the s.to series page
+
+    Returns:
+        Absolute cover URL or empty string
+    """
+    now = time.time()
+    cached = _STO_COVER_CACHE.get(series_url)
+    if cached and now - cached[1] < _STO_COVER_TTL:
+        return cached[0]
+
+    cover = ""
+    try:
+        response = requests.get(series_url, timeout=DEFAULT_REQUEST_TIMEOUT)
+        response.raise_for_status()
+        # Posters live on /media/images/channel/desktop/{slug} (backdrops use /backdrop/)
+        match = re.search(r"/media/images/channel/desktop/([^\"?\s]+)", response.text)
+        if match:
+            cover = f"{S_TO}/media/images/channel/desktop/{match.group(1)}"
+    except requests.RequestException as err:
+        logging.debug("Failed to fetch s.to cover for %s: %s", series_url, err)
+
+    _STO_COVER_CACHE[series_url] = (cover, now)
+    return cover
+
+
+def fetch_sto_new_episodes(limit: int = 16) -> List[Dict]:
+    """
+    Parse recently added episodes from serienstream.to/neue-episoden.
+
+    Returns a list of dicts with keys: name, series_url, episode_url,
+    season, episode, date, languages, cover. At most one (the newest)
+    episode per series, in page order (newest first).
+
+    Args:
+        limit: Maximum number of items to return
+
+    Returns:
+        List of new-episode dicts (possibly empty on failure)
+    """
+    now = time.time()
+    cached = _STO_NEW_EPISODES_CACHE
+    if cached["items"] and now - cached["ts"] < _STO_NEW_EPISODES_TTL:
+        return cached["items"][:limit]
+
+    try:
+        response = requests.get(
+            f"{S_TO}/neue-episoden",
+            timeout=DEFAULT_REQUEST_TIMEOUT,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+        )
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        table = soup.find("table", class_="new-episodes-table") or soup
+        items: List[Dict] = []
+        seen_series = set()
+
+        for row in table.find_all("tr"):
+            link = row.find("a", href=True)
+            if not link:
+                continue
+            match = re.search(
+                r"/serie/([^/]+)/(?:staffel-(\d+)/)?episode-(\d+)", link["href"]
+            )
+            if not match:
+                continue
+            slug = match.group(1)
+            if slug in seen_series:
+                continue  # keep only the newest episode per series
+            seen_series.add(slug)
+
+            cells = row.find_all("td")
+            date = cells[0].get_text(strip=True) if cells else ""
+            languages = sorted(
+                {
+                    svg.get("title")
+                    for svg in row.find_all("svg", class_="watch-language")
+                    if svg.get("title")
+                }
+            )
+
+            items.append(
+                {
+                    "name": link.get_text(strip=True),
+                    "series_url": f"{S_TO}/serie/{slug}",
+                    "episode_url": f"{S_TO}{link['href']}",
+                    "season": int(match.group(2) or 0),
+                    "episode": int(match.group(3)),
+                    "date": date,
+                    "languages": languages,
+                    "cover": "",
+                }
+            )
+            if len(items) >= limit:
+                break
+
+        # Fetch covers in parallel (series pages are cached for 30 min)
+        if items:
+            with ThreadPoolExecutor(max_workers=8) as executor:
+                covers = list(
+                    executor.map(_fetch_sto_cover, [it["series_url"] for it in items])
+                )
+            for item, cover in zip(items, covers):
+                item["cover"] = cover
+
+        cached["ts"] = now
+        cached["items"] = items
+        return items[:limit]
+
+    except requests.RequestException as err:
+        logging.error("Failed to fetch s.to new episodes: %s", err)
+        # Serve stale cache on failure instead of nothing
+        return cached["items"][:limit]
 
 
 def extract_anime_from_carousel(carousel_div):

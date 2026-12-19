@@ -69,6 +69,38 @@ if pn.get("popular"):
     p0 = pn["popular"][0]
     check("popular item fields", bool(p0.get("name")) and str(p0.get("cover","")).startswith("https://"), p0)
 
+# ---------- 6. s.to support (site detection + new episodes shelf) ----------
+from aniworld.search import fetch_sto_new_episodes
+
+ep_sto = Episode(link="https://serienstream.to/serie/its-florida-man/staffel-1/episode-1")
+check("s.to site auto-detect", ep_sto.site == "s.to", ep_sto.site)
+ep_aw = Episode(link="https://aniworld.to/anime/bocchi-the-rock/staffel-1/episode-1")
+check("aniworld site auto-detect", ep_aw.site == "aniworld.to", ep_aw.site)
+ep_http = Episode(link="http://serienstream.to/serie/x/staffel-1/episode-1")
+check("s.to http detect", ep_http.site == "s.to", ep_http.site)
+
+# s.to episode: providers must use the s.to redirect host (regression: aniworld base was used)
+ep_sto.auto_fill_details()
+sto_redirects = [u for langs in ep_sto.provider.values() for u in langs.values()]
+check(
+    "s.to provider redirect host",
+    bool(sto_redirects) and all(u.startswith("https://serienstream.to") for u in sto_redirects),
+    sto_redirects[:2],
+)
+
+sto_eps = fetch_sto_new_episodes(limit=8)
+check("sto new episodes list", isinstance(sto_eps, list) and len(sto_eps) > 0, f"{len(sto_eps) if isinstance(sto_eps, list) else sto_eps}")
+if isinstance(sto_eps, list) and sto_eps:
+    e0 = sto_eps[0]
+    check(
+        "sto episode fields",
+        bool(e0.get("name")) and str(e0.get("series_url", "")).startswith("https://serienstream.to/serie/") and int(e0.get("episode", 0)) >= 1,
+        e0,
+    )
+    check("sto episode cover", str(e0.get("cover", "")).startswith("https://serienstream.to/media/images/channel/desktop/"), e0.get("cover"))
+    unique_slugs = {e["series_url"] for e in sto_eps}
+    check("sto episodes deduped per series", len(unique_slugs) == len(sto_eps), f"{len(unique_slugs)}/{len(sto_eps)}")
+
 # ---------- Summary ----------
 failed = [r for r in results if not r[1]]
 print("=" * 60)

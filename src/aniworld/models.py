@@ -527,7 +527,7 @@ class Episode:
         season: Optional[int] = None,
         episode: Optional[int] = None,
         slug: Optional[str] = None,
-        site: str = "aniworld.to",
+        site: Optional[str] = None,
         link: Optional[str] = None,
         mal_id: Optional[int] = None,
         redirect_link: Optional[str] = None,
@@ -579,6 +579,11 @@ class Episode:
             raise ValueError(
                 "Provide either 'link' or 'slug' with 'season' and 'episode'."
             )
+
+        # Resolve site: auto-detect from the episode link when not given
+        # (s.to links must not be parsed with aniworld.to assumptions)
+        if site is None:
+            site = self._detect_site_from_link(link)
 
         # Validate site
         if site not in SUPPORTED_SITES:
@@ -667,6 +672,37 @@ class Episode:
                 raise
 
         return self._html_cache
+
+    @staticmethod
+    def _detect_site_from_link(link: Optional[str]) -> str:
+        """
+        Detect the streaming site from an episode/series URL.
+
+        Args:
+            link: Episode or series URL
+
+        Returns:
+            Site identifier ("aniworld.to" or "s.to")
+        """
+        if not link:
+            return "aniworld.to"
+
+        for site_name, site_cfg in SUPPORTED_SITES.items():
+            base_url = site_cfg["base_url"]
+            if link.startswith(base_url) or link.startswith(
+                base_url.replace("https://", "http://")
+            ):
+                return site_name
+
+        lowered = link.lower()
+        if (
+            "serienstream.to" in lowered
+            or "186.2.175.5" in lowered
+            or "186.2.163.190" in lowered
+        ):
+            return "s.to"
+
+        return "aniworld.to"
 
     def _get_episode_titles_from_html(self) -> Tuple[str, str]:
         """
