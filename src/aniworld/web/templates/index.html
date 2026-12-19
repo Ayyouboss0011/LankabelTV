@@ -160,20 +160,19 @@
                 </div>
 
                 <div class="popular-new-sections" id="popular-new-sections" style="display: none;">
-                    <section class="anime-section" id="series-anime-section" aria-labelledby="series-anime-title">
-                        <div class="section-heading">
-                            <h2 id="series-anime-title">Series / Anime</h2>
-                            <p class="section-intro">New series and anime — series first. Click a card to open the download dialog.</p>
+                    <section class="anime-section" id="shelf-section" aria-labelledby="shelf-title">
+                        <div class="section-heading section-heading--row">
+                            <div>
+                                <h2 id="shelf-title">What's new</h2>
+                                <p class="section-intro">Recently added series, anime and movies — click a card to open the download dialog.</p>
+                            </div>
                         </div>
-                        <div class="media-grid" id="series-anime-grid"></div>
-                    </section>
-
-                    <section class="anime-section" id="movies-section" aria-labelledby="movies-title" style="display: none;">
-                        <div class="section-heading">
-                            <h2 id="movies-title">Movies</h2>
-                            <p class="section-intro">Recently added movies.</p>
+                        <div class="shelf-tabs" role="tablist" aria-label="Content categories">
+                            <button class="shelf-tab active" type="button" role="tab" aria-selected="true" data-shelf="series">Series</button>
+                            <button class="shelf-tab" type="button" role="tab" aria-selected="false" data-shelf="anime">Anime</button>
+                            <button class="shelf-tab" type="button" role="tab" aria-selected="false" data-shelf="movies">Movies</button>
                         </div>
-                        <div class="media-grid" id="movies-grid"></div>
+                        <div class="media-grid" id="shelf-grid" role="tabpanel"></div>
                     </section>
                 </div>
             </div>

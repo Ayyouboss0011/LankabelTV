@@ -11,10 +11,8 @@ export const Search = {
         searchInput: document.getElementById('search-input'),
         searchBtn: document.getElementById('search-btn'),
         resultsContainer: document.getElementById('results-container'),
-        seriesAnimeGrid: document.getElementById('series-anime-grid'),
-        seriesAnimeSection: document.getElementById('series-anime-section'),
-        moviesGrid: document.getElementById('movies-grid'),
-        moviesSection: document.getElementById('movies-section'),
+        shelfGrid: document.getElementById('shelf-grid'),
+        shelfTabs: document.querySelectorAll('.shelf-tab'),
         popularNewSections: document.getElementById('popular-new-sections'),
         homeLoading: document.getElementById('home-loading'),
         homeError: document.getElementById('home-error'),
@@ -25,6 +23,8 @@ export const Search = {
 
     currentResults: [],
     currentFilter: 'all',
+    homeData: null,
+    currentShelf: 'series',
 
     init() {
         const filterBtns = document.querySelectorAll('.filter-btn');
@@ -41,9 +41,42 @@ export const Search = {
             });
         });
 
+        this.elements.shelfTabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                if (tab.dataset.shelf === this.currentShelf) return;
+                this.currentShelf = tab.dataset.shelf;
+                this.elements.shelfTabs.forEach(t => {
+                    const isActive = t === tab;
+                    t.classList.toggle('active', isActive);
+                    t.setAttribute('aria-selected', String(isActive));
+                });
+                this.renderShelf();
+            });
+        });
+
         if (this.elements.retryHome) {
             this.elements.retryHome.addEventListener('click', () => {
                 this.loadPopularAndNewAnime();
+            });
+        }
+    },
+
+    renderShelf() {
+        const grid = this.elements.shelfGrid;
+        if (!grid || !this.homeData) return;
+        grid.innerHTML = '';
+
+        if (this.currentShelf === 'series') {
+            (this.homeData.series || []).slice(0, 12).forEach(ep => {
+                grid.appendChild(this.createStoEpisodeCard(ep));
+            });
+        } else if (this.currentShelf === 'anime') {
+            (this.homeData.anime || []).slice(0, 12).forEach(anime => {
+                grid.appendChild(this.createHomeAnimeCard(anime));
+            });
+        } else {
+            (this.homeData.movies || []).slice(0, 12).forEach(movie => {
+                grid.appendChild(this.createMovieCard(movie));
             });
         }
     },
@@ -210,31 +243,8 @@ export const Search = {
         try {
             const data = await API.getPopularNew();
             if (data.success) {
-                // Shelf 1: "Series / Anime" — series first, then anime
-                const combinedGrid = this.elements.seriesAnimeGrid;
-                if (combinedGrid) {
-                    combinedGrid.innerHTML = '';
-                    (data.series || []).slice(0, 12).forEach(ep => {
-                        combinedGrid.appendChild(this.createStoEpisodeCard(ep));
-                    });
-                    (data.anime || []).slice(0, 8).forEach(anime => {
-                        combinedGrid.appendChild(this.createHomeAnimeCard(anime));
-                    });
-                }
-                if (this.elements.seriesAnimeSection) {
-                    const hasContent = (data.series || []).length || (data.anime || []).length;
-                    this.elements.seriesAnimeSection.style.display = hasContent ? '' : 'none';
-                }
-                // Shelf 2: "Movies" (MegaKino)
-                if (this.elements.moviesGrid) {
-                    this.elements.moviesGrid.innerHTML = '';
-                    (data.movies || []).slice(0, 12).forEach(movie => {
-                        this.elements.moviesGrid.appendChild(this.createMovieCard(movie));
-                    });
-                    if (this.elements.moviesSection) {
-                        this.elements.moviesSection.style.display = (data.movies || []).length ? '' : 'none';
-                    }
-                }
+                this.homeData = data;
+                this.renderShelf();
                 this.elements.popularNewSections.style.display = 'block';
                 UI.showHomeContent();
             } else {
@@ -295,7 +305,6 @@ export const Search = {
                 ${coverUrl
                     ? `<img src="${escapeAttr(coverUrl)}" alt="${escapeAttr(fullTitle)} poster" width="220" height="330" loading="lazy">`
                     : `<span class="no-poster" aria-hidden="true"><i class="fas fa-film"></i></span>`}
-                <span class="type-badge type-anime">Anime</span>
             </span>
             <span class="home-anime-title">${escapeHtml(shortTitle)}</span>
         `;
@@ -326,7 +335,6 @@ export const Search = {
                 ${coverUrl
                     ? `<img src="${escapeAttr(coverUrl)}" alt="${escapeAttr(fullTitle)} poster" width="220" height="330" loading="lazy">`
                     : `<span class="no-poster" aria-hidden="true"><i class="fas fa-film"></i></span>`}
-                <span class="type-badge type-serie">Serie</span>
                 <span class="sto-episode-badge">${escapeHtml(badge)}</span>
             </span>
             <span class="home-anime-title">${escapeHtml(this.shortenTitle(fullTitle))}</span>
@@ -361,7 +369,6 @@ export const Search = {
                 ${coverUrl
                     ? `<img src="${escapeAttr(coverUrl)}" alt="${escapeAttr(fullTitle)} poster" width="220" height="330" loading="lazy">`
                     : `<span class="no-poster" aria-hidden="true"><i class="fas fa-film"></i></span>`}
-                <span class="type-badge type-movie">Film</span>
             </span>
             <span class="home-anime-title">${escapeHtml(this.shortenTitle(fullTitle))}</span>
             <span class="sto-episode-meta">
