@@ -2727,6 +2727,9 @@ h3 {
   padding: 0 var(--space-lg) var(--space-lg);
   overflow-y: auto;
   display: grid;
+  /* minmax(0,1fr): keep the single track at the container width so wide
+     children (cast row) scroll internally instead of overflowing the modal */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-lg);
 }
 
@@ -2870,7 +2873,12 @@ h3 {
 
 .details-trailer-container {
   position: relative;
+  /* Width-driven 16:9 box. The width cap (derived from the viewport height)
+     keeps the player inside the visible modal body on short screens;
+     height is always derived from the width via aspect-ratio. */
+  width: min(100%, calc(42dvh * 16 / 9));
   aspect-ratio: 16 / 9;
+  margin-inline: auto;
   border: 1px solid var(--color-rule);
   background: #000;
   overflow: hidden;
