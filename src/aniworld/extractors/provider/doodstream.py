@@ -1,35 +1,58 @@
-import re
-import random
-import time
-import logging
-from typing import Optional
-from urllib.parse import urljoin
+"""Doodstream extractor (dood.li and white-label mirrors like myvidplay/playmogo).
 
-import requests
+The Doodstream family of embed pages hides the MP4 source behind a pass_md5
+gate: the /e/<id> page contains a ``$.get('/pass_md5/<...>')`` call whose
+response is the CDN base URL. The final source URL is
+``<base><random10>?token=***&expiry=<timestamp>`` (the JS player uses
+milliseconds, the CDN also accepts seconds).
+
+Since the mirror rotation (myvidplay.com 301 -> playmogo.com, 2026) the hosts
+sit behind Cloudflare and answer plain ``requests`` clients with 403; a
+Chrome-impersonating TLS client (curl_cffi) gets through. The base host is
+derived from the embed URL itself, so any current or future mirror works
+without code changes. If the gate answers "RELOAD", the embed page is
+refetched once and the gate retried.
+"""
+
+import logging
+import random
+import re
+import time
+from typing import Optional
+from urllib.parse import urlparse, urljoin
+
+try:
+    from curl_cffi import requests as cffi_requests
+except ImportError:  # pragma: no cover - dependency guard (keeps package import safe)
+    cffi_requests = None
 
 from ...config import RANDOM_USER_AGENT, DEFAULT_REQUEST_TIMEOUT
 
 # Constants
-DOODSTREAM_BASE_URL = "https://dood.li"
 RANDOM_STRING_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-PASS_MD5_PATTERN = r"\$\.get\('([^']*\/pass_md5\/[^']*)'"
-TOKEN_PATTERN = r"token=([a-zA-Z0-9]+)"
+PASS_MD5_PATTERN = r"\$\.(?:get|post)\('([^']*\/pass_md5\/[^']*)'"
+TOKEN_PATTERN = r"token=([a-zA-Z0-9]+)&expiry="
 
 
-def _get_headers() -> dict:
-    """Get request headers for Doodstream."""
-    return {"User-Agent": RANDOM_USER_AGENT, "Referer": f"{DOODSTREAM_BASE_URL}/"}
-
-
-def _make_request(url: str, headers: dict) -> requests.Response:
-    """Make HTTP request with error handling."""
-    try:
-        response = requests.get(
-            url, headers=headers, timeout=DEFAULT_REQUEST_TIMEOUT, verify=False
+def _new_session():
+    """Chrome-impersonating session (Cloudflare blocks plain HTTP clients)."""
+    if cffi_requests is None:
+        raise ValueError(
+            "curl_cffi package missing; Doodstream mirrors block non-impersonated clients"
         )
+    session = cffi_requests.Session(impersonate="chrome")
+    session.headers.update({"User-Agent": RANDOM_USER_AGENT})
+    return session
+
+
+def _make_request(session, url: str, referer: Optional[str] = None):
+    """Make HTTP request with error handling."""
+    headers = {"Referer": referer} if referer else {}
+    try:
+        response = session.get(url, headers=headers, timeout=DEFAULT_REQUEST_TIMEOUT)
         response.raise_for_status()
         return response
-    except requests.RequestException as err:
+    except Exception as err:
         logging.error(f"Request failed for {url}: {err}")
         raise
 
@@ -45,22 +68,34 @@ def _generate_random_string(length: int = 10) -> str:
     return "".join(random.choice(RANDOM_STRING_CHARS) for _ in range(length))
 
 
+def _embed_origin(embed_url: str) -> str:
+    """Origin of the embed page (works for dood.li and any mirror host)."""
+    parsed = urlparse(embed_url)
+    if not parsed.scheme or not parsed.netloc:
+        return "https://dood.li"
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
 def _extract_pass_md5_url(content: str, embed_url: str) -> str:
-    """Extract pass_md5 URL from page content."""
+    """Extract pass_md5 URL from page content (resolved against the embed host)."""
     pass_md5_url = _extract_data(PASS_MD5_PATTERN, content)
     if not pass_md5_url:
         raise ValueError(f"pass_md5 URL not found in {embed_url}")
 
-    # Ensure URL is properly formed
     if not pass_md5_url.startswith("http"):
-        pass_md5_url = urljoin(DOODSTREAM_BASE_URL, pass_md5_url)
+        pass_md5_url = urljoin(_embed_origin(embed_url) + "/", pass_md5_url.lstrip("/"))
 
     logging.debug(f"Extracted pass_md5 URL: {pass_md5_url}")
     return pass_md5_url
 
 
-def _extract_token(content: str, embed_url: str) -> str:
-    """Extract token from page content."""
+def _extract_token(content: str, pass_md5_url: str, embed_url: str) -> str:
+    """Extract the play token: last segment of the pass_md5 path, else regex."""
+    token = pass_md5_url.rstrip("/").split("/")[-1]
+    if token and re.fullmatch(r"[a-zA-Z0-9]+", token):
+        logging.debug(f"Extracted token from pass_md5 path: {token}")
+        return token
+
     token = _extract_data(TOKEN_PATTERN, content)
     if not token:
         raise ValueError(f"Token not found in {embed_url}")
@@ -69,10 +104,10 @@ def _extract_token(content: str, embed_url: str) -> str:
     return token
 
 
-def _get_video_base_url(pass_md5_url: str, headers: dict) -> str:
+def _get_video_base_url(session, pass_md5_url: str, referer: str) -> str:
     """Get video base URL from pass_md5 endpoint."""
     try:
-        md5_response = _make_request(pass_md5_url, headers)
+        md5_response = _make_request(session, pass_md5_url, referer=referer)
         video_base_url = md5_response.text.strip()
 
         if not video_base_url:
@@ -89,7 +124,7 @@ def _get_video_base_url(pass_md5_url: str, headers: dict) -> str:
 def _build_direct_link(video_base_url: str, token: str) -> str:
     """Build the final direct link."""
     random_string = _generate_random_string(10)
-    expiry = int(time.time())
+    expiry = int(time.time() * 1000)  # milliseconds, like the JS player's Date.now()
 
     direct_link = f"{video_base_url}{random_string}?token={token}&expiry={expiry}"
     logging.debug(f"Built direct link: {direct_link}")
@@ -101,14 +136,13 @@ def get_direct_link_from_doodstream(embeded_doodstream_link: str) -> str:
     Extract direct download link from Doodstream embed URL.
 
     Args:
-        embeded_doodstream_link: Doodstream embed URL
+        embeded_doodstream_link: Doodstream (or mirror) embed URL
 
     Returns:
         Direct download link
 
     Raises:
         ValueError: If required data cannot be extracted
-        requests.RequestException: If HTTP requests fail
     """
     if not embeded_doodstream_link:
         raise ValueError("Embed URL cannot be empty")
@@ -116,18 +150,25 @@ def get_direct_link_from_doodstream(embeded_doodstream_link: str) -> str:
     logging.info(f"Extracting direct link from Doodstream: {embeded_doodstream_link}")
 
     try:
-        headers = _get_headers()
+        session = _new_session()
+        referer = f"{_embed_origin(embeded_doodstream_link)}/"
 
         # Get initial page content
         logging.debug("Fetching embed page content...")
-        response = _make_request(embeded_doodstream_link, headers)
+        response = _make_request(session, embeded_doodstream_link, referer=referer)
 
         # Extract pass_md5 URL and token
         pass_md5_url = _extract_pass_md5_url(response.text, embeded_doodstream_link)
-        token = _extract_token(response.text, embeded_doodstream_link)
+        token = _extract_token(response.text, pass_md5_url, embeded_doodstream_link)
 
-        # Get video base URL
-        video_base_url = _get_video_base_url(pass_md5_url, headers)
+        # Get video base URL (retry once if the gate asks for a reload)
+        video_base_url = _get_video_base_url(session, pass_md5_url, referer=referer)
+        if video_base_url == "RELOAD":
+            logging.debug("pass_md5 gate requested RELOAD; refetching embed page once")
+            response = _make_request(session, embeded_doodstream_link, referer=referer)
+            pass_md5_url = _extract_pass_md5_url(response.text, embeded_doodstream_link)
+            token = _extract_token(response.text, pass_md5_url, embeded_doodstream_link)
+            video_base_url = _get_video_base_url(session, pass_md5_url, referer=referer)
 
         # Build final direct link
         direct_link = _build_direct_link(video_base_url, token)

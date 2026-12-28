@@ -8,3 +8,5 @@ packaging
 jsbeautifier
 flask
 dnspython
+curl_cffi
+cryptography

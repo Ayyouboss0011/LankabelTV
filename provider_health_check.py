@@ -39,7 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(REPO_ROOT, "src"))
 
-CALL_TIMEOUT_S = 45  # per extractor call in live checks
+CALL_TIMEOUT_S = 300  # per extractor call in live checks (Filemoon PoW needs minutes)
 
 
 def _git_commit():
