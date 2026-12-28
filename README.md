@@ -8,6 +8,8 @@ LankabelTV downloads and streams anime from aniworld.to. Series and movies come 
 
 ![LankabelTV web interface](readme_image.png)
 
+*The library front page: recently added series, anime and movies in switchable shelves. Click any card for the details modal.*
+
 ## Features
 
 - Web interface for search, download management and settings, with optional user accounts and login.
@@ -82,6 +84,10 @@ The interface includes:
 - A download manager with real-time progress and queue control.
 - Trackers: add a series as "Track for new episodes" and the system checks hourly. Language and provider for automatic downloads are configurable.
 - Settings for language and provider preferences.
+
+![LankabelTV title details modal](readme_details_modal.png)
+
+*The title details modal: backdrop, poster, rating, genres, synopsis, cast, trailer and images, fed by TMDB. "Choose episodes" opens the download dialog.*
 
 ## Command line
 
