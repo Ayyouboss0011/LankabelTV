@@ -1,186 +1,137 @@
-<a id="readme-top"></a>
-
 # LankabelTV
 
-LankabelTV ist ein leistungsstarkes All-in-One-Tool zum Herunterladen und Streamen von Anime von **aniworld.to** und Filmen/Serien von **s.to**. Es bietet ein **modernes Web-Interface**, ein robustes CLI für Power-User und ein automatisiertes Tracking-System, um deine Bibliothek aktuell zu halten.
+[![Release](https://img.shields.io/github/v/release/Ayyouboss0011/LankabelTV)](https://github.com/Ayyouboss0011/LankabelTV/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](pyproject.toml)
 
-## Schnellstart
+LankabelTV lädt Anime von aniworld.to herunter und streamt sie. Serien und Filme kommen von serienstream.to (s.to) und MegaKino. Dazu gibt es ein Web-Interface, einen Kommandozeilen-Client und ein interaktives Menü. Ausgelieferte Serien können automatisch aktuell gehalten werden: Das System prüft stündlich auf neue Episoden und reiht sie in die Download-Warteschlange ein.
 
-**Mit Docker (Empfohlen):**
+![LankabelTV Web-Interface](readme_image.png)
+
+## Features
+
+- Web-Interface für Suche, Download-Verwaltung und Einstellungen, optional mit Benutzerkonten und Anmeldung.
+- Gleichzeitige Suche über aniworld.to, serienstream.to und MegaKino.
+- Automatisches Tracking: getrackte Serien werden stündlich geprüft, neue Episoden landen automatisch in der Warteschlange.
+- Download-Warteschlange mit Fortschrittsanzeige, Pause, Abbruch und erneutem Versuch.
+- Direkt-Link-Extraktion für zwölf Video-Provider, für unbekannte Hosts gibt es einen generischen Fallback über yt-dlp.
+- Hostnamen-Auflösung über Cloudflare DNS (1.1.1.1) mit Cache.
+- Aniskip-Integration: Intros und Outros werden beim Streaming übersprungen.
+- Syncplay-Unterstützung für synchronisiertes Schauen mit anderen.
+- Anime4K-Upscaling für die lokale Wiedergabe.
+- Docker-Deployment, optional mit VPN-Umleitung über Gluetun.
+
+## Installation
+
+### Docker
+
+Voraussetzung ist Docker mit Compose-Plugin.
 
 ```bash
 git clone https://github.com/Ayyouboss0011/LankabelTV.git
 cd LankabelTV
-cp .env.example .env # Konfiguriere deine Pfade in .env
-docker-compose up -d --build
-```
-Öffne dann [http://localhost:3005](http://localhost:3005)
-
-**Mit Python (Direkt):**
-
-```bash
-pip install --upgrade git+https://github.com/Ayyouboss0011/LankabelTV.git@next#egg=aniworld
-aniworld --web-ui
-```
-
----
-
-## ✨ Features
-
-- **🌐 Modernes Web-Interface**: Suchen, Entdecken und Verwalten von Downloads über ein schickes Dashboard.
-- **🎬 MegaKino Integration**: Suche und downloade Filme & Serien (VOE/GXPlayer) direkt über die neue MegaKino-Integration.
-- **🤖 Automatisiertes Tracking**: "Tracke" deine Lieblingsserien; das System prüft stündlich auf neue Episoden und lädt diese automatisch herunter.
-- **⚡ Intelligente Warteschlange**: Verwalte mehrere Downloads gleichzeitig mit Priorisierung und automatischen Rebuilds.
-- **📺 S.to & AniWorld Integration**: Gleichzeitige Suche auf beiden Plattformen.
-- **📦 Umfangreiche Provider-Unterstützung**: VOE, GXPlayer, Vidmoly, Filemoon, Vidoza, Streamtape, VidKing, SpeedFiles, und viele mehr.
-- **📡 DNS-over-HTTPS**: Integrierter Cloudflare DNS-Resolver zur Umgehung von Netzsperren.
-- **⏭️ Aniskip Integration**: Automatisches Überspringen von Intros und Outros.
-- **👥 Syncplay Support**: Gemeinsam mit Freunden schauen in perfekter Synchronisation.
-- **🐳 Docker Ready**: Einfache Bereitstellung mit Docker und Docker Compose (inkl. VPN-Unterstützung).
-- **🛠️ Flexibles CLI**: Volle Kontrolle über die Kommandozeile für Automatisierung.
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
----
-
-## 🖥️ Web-Interface
-
-Das Web-UI ist das Herzstück des LankabelTV.
-
-- **Discovery**: Beliebte und neu hinzugefügte Animes direkt auf dem Startbildschirm.
-- **Kombinierte Suche**: Suche gleichzeitig auf AniWorld, S.to und MegaKino (Filme & Serien).
-- **Download-Manager**: Echtzeit-Fortschrittsanzeige, Pausieren/Abbrechen und Verwaltung der Warteschlange.
-- **Erweiterte Einstellungen**: Konfiguriere Download-Pfade, Sprachprioritäten und maximale gleichzeitige Downloads.
-- **Benutzerverwaltung**: Integrierte Authentifizierung mit Admin-Panel für sicheren Fernzugriff.
-- **Sprachpräferenzen**: Setze globale Prioritäten für Sprachen (z.B. bevorzugt "German Dub" vor "German Sub").
-
-### Starten des Web-UI
-
-```bash
-# Basis-Start
-aniworld --web-ui
-
-# Erweiterte Optionen
-aniworld --web-ui --web-port 3005 --web-expose --enable-web-auth
-```
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
----
-
-## 📡 Automatisiertes Tracking
-
-Verpasse nie wieder eine Episode. Mit dem **Tracking-System** kannst du Serien überwachen.
-
-1.  **Tracker hinzufügen**: Aktiviere beim Start eines Downloads im Web-UI einfach "Track for new episodes".
-2.  **Automatische Prüfung**: Das System scannt jede Stunde nach neuen Episoden.
-3.  **Auto-Download**: Neue Episoden werden automatisch zur Warteschlange hinzugefügt und mit deinen bevorzugten Einstellungen heruntergeladen.
-4.  **Verwaltung**: Überwache aktive Tracker und triggere manuelle Scans im "Downloads"-Tab.
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
----
-
-## 🛠️ Installation & Deployment
-
-### Docker (Empfohlen)
-
-Docker stellt sicher, dass alle Abhängigkeiten (`mpv`, `yt-dlp`, `ffmpeg`) korrekt konfiguriert sind.
-
-#### 1. Konfiguration (.env)
-```bash
 cp .env.example .env
-nano .env
-```
-Wichtige Variablen:
-- `DOWNLOAD_DIR`: Pfad auf dem Host für die Downloads.
-- `WEB_PORT`: Port für das Web-UI (Standard: `3005`).
-
-#### 2. Start (Standard)
-```bash
-docker-compose up -d --build
 ```
 
-#### 3. Start mit VPN (Gluetun)
-Nutze `docker-compose.vpn.yml`, um den gesamten Traffic über einen VPN (via Gluetun) zu leiten. Konfiguriere dazu die VPN-Sektion in der `.env`.
+In der `.env` mindestens `SERIES_DOWNLOAD_DIR` und `MOVIE_DOWNLOAD_DIR` auf Host-Pfade setzen. `WEB_PORT` ändert den Port des Web-Interface, Standard ist 3005. Dann starten:
 
 ```bash
-docker-compose -f docker-compose.vpn.yml up -d --build
+docker compose up -d --build
 ```
 
-### Manuelle Installation
+Das Web-Interface läuft anschließend auf http://localhost:3005.
 
-Benötigt **Python 3.9+**.
+Für eine VPN-Umleitung des gesamten Traffics (Gluetun) dient die zweite Compose-Datei. Die VPN-Angaben in der `.env` ausfüllen und dann:
 
 ```bash
-pip install --upgrade git+https://github.com/Ayyouboss0011/LankabelTV.git@next#egg=aniworld
+docker compose -f docker-compose.vpn.yml up -d --build
 ```
 
-*Hinweis: Für Streaming-Funktionen muss `mpv` installiert sein.*
+### Python
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
----
-
-## ⌨️ Kommandozeile (CLI)
-
-| Feature | Befehl / Beispiel |
-| :--- | :--- |
-| **Interaktives Menü** | `aniworld` |
-| **Web-Interface** | `aniworld --web-ui` |
-| **Download Episode** | `aniworld --episode [URL] --output-dir ./downloads` |
-| **Direkt Streamen** | `aniworld --episode [URL] --action Watch --aniskip` |
-| **Syncplay** | `aniworld --episode [URL] --action Syncplay` |
-| **Anime4K (Upscaling)**| `aniworld --anime4k High` |
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
----
-
-## 🤝 Support & Entwicklung
-
-Dieses Projekt basiert auf der Arbeit von [AniWorld-Downloader](https://github.com/phoenixthrush/AniWorld-Downloader). Alle neuen Features (Web-Interface, Tracking, S.to/MegaKino Integration) wurden von [Ayyouboss0011](https://github.com/Ayyouboss0011/LankabelTV) entwickelt.
-
-- **Issues**: [Bug melden](https://github.com/Ayyouboss0011/LankabelTV/issues)
-- **Discord**: Join `phoenixthrush` oder `tmaster067`
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
----
-
-## 🧪 Wartung & Tests
-
-Für Maintainer des Repos:
+Benötigt wird Python 3.9 oder neuer. `ffmpeg` muss auf dem System installiert sein, für das Streaming zusätzlich `mpv`.
 
 ```bash
-# Regressionstest für die Site-Parser (aniworld.to, s.to, MegaKino), 35 Checks
-.venv/bin/python test_aniworld_v5_fix.py
-
-# Provider-Health-Check: Modul-Struktur + Live-Extraktion über aktuelle Episoden
-.venv/bin/python provider_health_check.py
-
-# Einzelne Provider-Tests (delegiert an den Health-Check)
-.venv/bin/python tests/test_providers.py
+pip install --upgrade "git+https://github.com/Ayyouboss0011/LankabelTV.git@main#egg=aniworld"
+aniworld
 ```
 
-Der Provider-Health-Check prüft alle Einträge in `SUPPORTED_PROVIDERS`
-(`src/aniworld/config.py`): ob jeder Provider ein importierbares Extraktoren-Modul
-mit korrekter Signatur exportiert, und testet anschließend den echten
-Download-Pfad (`Episode.get_direct_link`) gegen die aktuelle Episodenliste von
-serienstream.to. Live-URLs werden dynamisch ermittelt, es gibt keine
-hartkodierten Test-Links, die altern können. Exit-Code 0 = alles gesund,
-1 = mindestens ein Provider oder eine Site kaputt. Provider ohne eigenes
-Modul (z. B. HDFilme) laufen über den generischen yt-dlp-Fallback und werden
-als Warnung, nicht als Fehler gewertet.
+Ohne Argumente startet das interaktive Menü.
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+## Web-Interface
 
----
+```bash
+aniworld --web-ui
+```
 
-## ⚖️ Rechtliches
+Ohne weitere Optionen läuft das Interface auf Port 5000 und ist nur auf localhost gebunden. Sinnvolle Ergänzungen:
 
-**Disclaimer**: Dieses Tool ist ein Scraper für öffentlich zugängliche Inhalte. Es werden keine Dateien gehostet. Die Nutzer sind für die Einhaltung lokaler Urheberrechtsgesetze selbst verantwortlich.
+| Option | Wirkung |
+| --- | --- |
+| `--web-port PORT` | Port festlegen (Standard 5000) |
+| `--enable-web-auth` | Benutzerwaltung und Anmeldung aktivieren |
+| `--web-expose` | Auf 0.0.0.0 binden statt auf localhost |
+| `--no-browser` | Browser nicht automatisch öffnen |
 
-Lizenziert unter der **MIT License**..
+Das Interface enthält:
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+- Eine Startseite mit den zuletzt hinzugefükten Serien, Animes und Filmen, umschaltbar über die Reiter Series, Anime und Movies.
+- Die kombinierte Suche über alle drei Kataloge.
+- Den Download-Manager mit Echtzeit-Fortschritt und Warteschlangen-Steuerung.
+- Tracker: Serien als "Track for new episodes" hinzufügen, das System prüft dann stündlich. Sprache und Provider für automatische Downloads lassen sich konfigurieren.
+- Einstellungen für Sprach- und Provider-Präferenzen.
+
+## Kommandozeile
+
+Die wichtigsten Befehle:
+
+| Aufgabe | Befehl |
+| --- | --- |
+| Episode herunterladen | `aniworld -e "URL" -o ./downloads` |
+| Episode streamen (mpv) | `aniworld -e "URL" -a Watch -k` |
+| Mit Syncplay schauen | `aniworld -e "URL" -a Syncplay -sH SERVER -sR ROOM` |
+| Mehrere Episoden aus Datei | `aniworld -f episoden.txt -a Download` |
+| Provider-Link direkt verarbeiten | `aniworld -pl "https://voe.sx/e/…" -D` |
+| Zufälligen Anime nach Genre | `aniworld -r Drama` |
+| mpv, yt-dlp und syncplay aktualisieren | `aniworld -U all` |
+
+`-a` akzeptiert Watch, Download und Syncplay. `-D` gibt nur den Direkt-Stream-Link aus, `-C` nur den Ausführungsbefehl. Vollständige Optionsliste: `aniworld --help`.
+
+## Tracking
+
+1. Download im Web-Interface starten und "Track for new episodes" aktivieren.
+2. Das System prüft stündlich, ob die Serie neue Episoden hat.
+3. Neue Episoden werden mit der konfigurierten Sprache und dem gewünschten Provider in die Warteschlange eingereiht.
+4. Aktive Tracker sind in der Ansicht "Trackers" sichtbar und löschbar, manuelle Scans sind dort ebenfalls möglich.
+
+## Provider
+
+LankabelTV bringt Extraktoren für VOE, GXPlayer, Vidmoly, Filemoon, Vidoza, Streamtape, VidKing, SpeedFiles, LoadX, Doodstream, Strmup und Luluvdo mit. HDFilme wird direkt über yt-dlp abgewickelt. Welche Provider eine Episode anbietet, bestimmt die jeweilige Quelle. Für Hosts ohne eigenen Extraktor greift der generische yt-dlp-Fallback, auch wenn ein eigener Extraktor fehlschlägt.
+
+## Entwicklung und Tests
+
+Der Kern liegt in `src/aniworld/`: `models.py` (Episoden und Provider), `search.py` (Sitesuche), `web/` (Flask-Interface), `extractors/provider/` (Provider-Extraktoren), dazu `megakino/`, `aniskip/` und `anime4k/`.
+
+Für Maintainer gibt es zwei Prüfskripte, die gegen die Live-Sites laufen und mit Exit-Code 0 enden, wenn alles gesund ist:
+
+```bash
+# Regressionstest der Site-Parser (aniworld.to, serienstream.to, MegaKino)
+python test_aniworld_v5_fix.py
+
+# Provider-Health-Check: Modul-Struktur plus Live-Extraktion
+python provider_health_check.py
+```
+
+Der Provider-Health-Check ermittelt aktuelle Episoden-URLs dynamisch, es altern also keine hartkodierten Test-Links. Mit `--history DATEI` schreibt er pro Lauf eine JSON-Zeile für Trend-Auswertungen.
+
+## Projekt
+
+LankabelTV basiert auf [AniWorld-Downloader](https://github.com/phoenixthrush/AniWorld-Downloader) von phoenixthrush. Das Web-Interface, das Tracking und die s.to- und MegaKino-Integration stammen aus diesem Fork.
+
+Fehler und Ideen bitte als [Issue](https://github.com/Ayyouboss0011/LankabelTV/issues) melden.
+
+## Lizenz und Hinweis
+
+MIT-Lizenz, siehe [LICENSE](LICENSE).
+
+LankabelTV ist ein Scraper für öffentlich zugängliche Inhalte und hostet keine Dateien. Für die Einhaltung der Urheberrechtsgesetze des jeweiligen Landes sind die Nutzer selbst verantwortlich.
