@@ -4,6 +4,7 @@
 
 import API from './api.js';
 import { UI, escapeAttr, escapeHtml, showNotification } from './ui.js';
+import { Details } from './details.js';
 
 export const Search = {
     elements: {
@@ -217,6 +218,7 @@ export const Search = {
         if (downloadBtn) {
             downloadBtn.setAttribute('aria-label', `Choose episodes for ${anime.title}`);
             downloadBtn.addEventListener('click', (event) => {
+                event.stopPropagation();
                 const button = event.currentTarget;
                 if (button.classList.contains('loading')) return;
 
@@ -232,7 +234,37 @@ export const Search = {
             });
         }
 
+        // Clicking the card itself opens the title details modal (IMDb/Netflix style).
+        card.addEventListener('click', () => {
+            Details.show(this.buildDetailsItem(anime, coverUrl));
+        });
+        card.setAttribute('tabindex', '0');
+        card.setAttribute('role', 'button');
+        card.setAttribute('aria-label', `${anime.title} – open details`);
+        card.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                Details.show(this.buildDetailsItem(anime, coverUrl));
+            }
+        });
+
         return card;
+    },
+
+    /** Build the payload for the details modal from a search result. */
+    buildDetailsItem(anime, coverUrl) {
+        const year = String(anime.year ?? anime.release_date ?? '').match(/\d{4}/);
+        return {
+            title: anime.title,
+            lookupTitle: anime.name || anime.title,
+            url: anime.url,
+            media_type: anime.media_type === 'movie' ? 'movie' : 'tv',
+            year: year ? year[0] : null,
+            cover: coverUrl || '',
+            rating: anime.rating || null,
+            description: anime.description || '',
+            site: anime.site || ''
+        };
     },
 
     async loadPopularAndNewAnime() {
@@ -311,12 +343,20 @@ export const Search = {
 
         this.attachImageFallback(card.querySelector('.home-anime-cover'), coverUrl);
 
-        card.setAttribute('aria-label', `${fullTitle} – open download dialog`);
+        card.setAttribute('aria-label', `${fullTitle} – open details`);
         card.addEventListener('click', (event) => {
             event.preventDefault();
-            if (window.showDownloadModal) {
-                window.showDownloadModal(fullTitle, 'Anime', seriesUrl);
-            }
+            Details.show({
+                title: fullTitle,
+                lookupTitle: fullTitle,
+                url: seriesUrl,
+                media_type: 'tv',
+                year: null,
+                cover: coverUrl,
+                rating: anime.rating || null,
+                description: anime.description || '',
+                site: 'aniworld.to'
+            });
         });
         return card;
     },
@@ -345,12 +385,21 @@ export const Search = {
 
         this.attachImageFallback(card.querySelector('.home-anime-cover'), coverUrl);
 
-        card.setAttribute('aria-label', `${fullTitle} ${badge} – open download dialog`);
+        card.setAttribute('aria-label', `${fullTitle} ${badge} – open details`);
         card.addEventListener('click', (event) => {
             event.preventDefault();
-            if (window.showDownloadModal && ep.series_url) {
-                window.showDownloadModal(fullTitle, 'Series', ep.series_url);
-            }
+            if (!ep.series_url) return;
+            Details.show({
+                title: fullTitle,
+                lookupTitle: fullTitle,
+                url: ep.series_url,
+                media_type: 'tv',
+                year: null,
+                cover: coverUrl,
+                rating: null,
+                description: ep.date ? `New episode ${badge}${ep.date ? ' · ' + ep.date : ''}` : '',
+                site: 's.to'
+            });
         });
         return card;
     },
@@ -378,12 +427,21 @@ export const Search = {
 
         this.attachImageFallback(card.querySelector('.home-anime-cover'), coverUrl);
 
-        card.setAttribute('aria-label', `${fullTitle}${year ? ' ' + year : ''} – open download dialog`);
+        card.setAttribute('aria-label', `${fullTitle}${year ? ' ' + year : ''} – open details`);
         card.addEventListener('click', (event) => {
             event.preventDefault();
-            if (window.showDownloadModal && movie.url) {
-                window.showDownloadModal(fullTitle, 'Movie', movie.url);
-            }
+            if (!movie.url) return;
+            Details.show({
+                title: fullTitle,
+                lookupTitle: fullTitle,
+                url: movie.url,
+                media_type: 'movie',
+                year: year || null,
+                cover: coverUrl,
+                rating: null,
+                description: '',
+                site: 'megakino'
+            });
         });
         return card;
     }

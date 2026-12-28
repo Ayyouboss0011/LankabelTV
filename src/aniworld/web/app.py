@@ -1170,6 +1170,37 @@ class WebApp:
                 logging.error(f"Failed to get/set language preferences: {err}")
                 return jsonify({"success": False, "error": str(err)}), 500
 
+        @self.app.route("/api/title-info", methods=["POST"])
+        @self._require_api_auth
+        def api_title_info():
+            """Rich TMDB metadata for the title details modal."""
+            try:
+                data = request.get_json(silent=True) or {}
+                title = (data.get("title") or "").strip()
+                if not title:
+                    return jsonify({"success": False, "error": "Title is required"}), 400
+
+                from ..tmdb import get_title_info
+
+                info = get_title_info(
+                    title,
+                    year=data.get("year"),
+                    media_type=data.get("media_type"),
+                )
+                if not info:
+                    return jsonify(
+                        {
+                            "success": True,
+                            "found": False,
+                            "error": "No metadata found on TMDB for this title.",
+                        }
+                    )
+
+                return jsonify({"success": True, "found": True, "info": info})
+            except Exception as err:
+                logging.error(f"Title info error: {err}")
+                return jsonify({"success": False, "error": f"Metadata lookup failed: {str(err)}"}), 500
+
         @self.app.route("/api/episodes", methods=["POST"])
         @self._require_api_auth
         def api_episodes():

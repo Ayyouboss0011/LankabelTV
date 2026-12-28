@@ -12,6 +12,7 @@ LankabelTV downloads and streams anime from aniworld.to. Series and movies come 
 
 - Web interface for search, download management and settings, with optional user accounts and login.
 - Combined search across aniworld.to, serienstream.to and MegaKino.
+- Title details modal: click any card for backdrop, overview, cast, genres, rating, trailer and images, powered by TMDB (optional, configured via `TMDB_API_TOKEN` or `TMDB_API_KEY`).
 - Automatic tracking: tracked series are checked every hour, new episodes are queued for download.
 - Download queue with progress display, pause, cancel and retry.
 - Direct-link extraction for twelve video providers, with a generic yt-dlp fallback for unknown hosts.
@@ -77,6 +78,7 @@ The interface includes:
 
 - A front page with recently added series, anime and movies, switchable via the Series, Anime and Movies tabs.
 - Combined search across all three catalogues.
+- Click a title card to open the details modal with images, cast and trailer (TMDB metadata), then continue with "Choose episodes" to download.
 - A download manager with real-time progress and queue control.
 - Trackers: add a series as "Track for new episodes" and the system checks hourly. Language and provider for automatic downloads are configurable.
 - Settings for language and provider preferences.

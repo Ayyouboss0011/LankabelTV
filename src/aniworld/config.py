@@ -41,6 +41,17 @@ SUPPORTED_SITES = {
 }
 
 #########################################################################################
+# TMDB metadata configuration (title details modal)
+#########################################################################################
+
+# v4 read access token (preferred) or v3 API key; see https://www.themoviedb.org/settings/api
+TMDB_API_TOKEN = os.getenv("TMDB_API_TOKEN", "").strip()
+TMDB_API_KEY = os.getenv("TMDB_API_KEY", "").strip()
+# Language for overviews, genres and status text (fallback to English content)
+TMDB_LANGUAGE = os.getenv("TMDB_LANGUAGE", "de-DE").strip() or "de-DE"
+TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
+
+#########################################################################################
 # DNS Configuration (Cloudflare 1.1.1.1)
 #########################################################################################
 

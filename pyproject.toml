@@ -1,6 +1,6 @@
 [project]
 name = "aniworld"
-version = "3.10.0"
+version = "3.11.0"
 authors = [
   { name="Phoenixthrush UwU", email="contact@phoenixthrush.com" },
 ]

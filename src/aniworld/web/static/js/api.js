@@ -124,6 +124,19 @@ const API = {
         return await res.json();
     },
 
+    async getTitleInfo(payload) {
+        const res = await fetch('/api/title-info', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (res.status === 401) {
+            window.location.href = '/login';
+            return null;
+        }
+        return await res.json();
+    },
+
     async getJobEpisodes(queueId) {
         const res = await fetch(`/api/download/${queueId}/episodes`);
         return await res.json();
