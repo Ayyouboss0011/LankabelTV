@@ -148,6 +148,35 @@ Dieses Projekt basiert auf der Arbeit von [AniWorld-Downloader](https://github.c
 
 ---
 
+## 🧪 Wartung & Tests
+
+Für Maintainer des Repos:
+
+```bash
+# Regressionstest für die Site-Parser (aniworld.to, s.to, MegaKino), 35 Checks
+.venv/bin/python test_aniworld_v5_fix.py
+
+# Provider-Health-Check: Modul-Struktur + Live-Extraktion über aktuelle Episoden
+.venv/bin/python provider_health_check.py
+
+# Einzelne Provider-Tests (delegiert an den Health-Check)
+.venv/bin/python tests/test_providers.py
+```
+
+Der Provider-Health-Check prüft alle Einträge in `SUPPORTED_PROVIDERS`
+(`src/aniworld/config.py`): ob jeder Provider ein importierbares Extraktoren-Modul
+mit korrekter Signatur exportiert, und testet anschließend den echten
+Download-Pfad (`Episode.get_direct_link`) gegen die aktuelle Episodenliste von
+serienstream.to. Live-URLs werden dynamisch ermittelt, es gibt keine
+hartkodierten Test-Links, die altern können. Exit-Code 0 = alles gesund,
+1 = mindestens ein Provider oder eine Site kaputt. Provider ohne eigenes
+Modul (z. B. HDFilme) laufen über den generischen yt-dlp-Fallback und werden
+als Warnung, nicht als Fehler gewertet.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
 ## ⚖️ Rechtliches
 
 **Disclaimer**: Dieses Tool ist ein Scraper für öffentlich zugängliche Inhalte. Es werden keine Dateien gehostet. Die Nutzer sind für die Einhaltung lokaler Urheberrechtsgesetze selbst verantwortlich.

@@ -641,13 +641,8 @@ def _handle_hdfilme_episodes(args: argparse.Namespace) -> None:
     )
 
 
-def parse_arguments() -> argparse.Namespace:
-    """
-    Parse command-line arguments for the LankabelTV.
-
-    Returns:
-        Parsed command-line arguments
-    """
+def _build_parser() -> argparse.ArgumentParser:
+    """Construct the LankabelTV argument parser (all option groups)."""
     parser = argparse.ArgumentParser(
         description="Parse command-line arguments for anime streaming, "
         "downloading, and playback management."
@@ -662,6 +657,17 @@ def parse_arguments() -> argparse.Namespace:
     _add_syncplay_arguments(parser)
     _add_web_ui_arguments(parser)
     _add_miscellaneous_arguments(parser)
+    return parser
+
+
+def parse_arguments() -> argparse.Namespace:
+    """
+    Parse command-line arguments for the LankabelTV.
+
+    Returns:
+        Parsed command-line arguments
+    """
+    parser = _build_parser()
 
     args = parser.parse_args()
 
@@ -703,7 +709,27 @@ def parse_arguments() -> argparse.Namespace:
     return args
 
 
-arguments = parse_arguments()
+def _import_safe_parse() -> argparse.Namespace:
+    """Parse CLI arguments without ever killing a host process that merely
+    imports this package as a library.
+
+    ``aniworld.parser`` is imported transitively by ``models``/``menu``/``entry``
+    and by external tooling (tests, health checks, scripts). Such hosts own
+    ``sys.argv``; parsing foreign flags here would print our usage and
+    ``sys.exit(2)`` inside the host. When the flags are not ours (i.e. we were
+    not invoked as the ``aniworld`` CLI or ``python -m aniworld``), fall back
+    to parser defaults instead of exiting.
+    """
+    argv0 = os.path.basename(sys.argv[0]) if sys.argv else ""
+    invoked_as_cli = argv0 in ("aniworld", "lankabeltv") or argv0.startswith("__main__")
+    if not invoked_as_cli:
+        # Host process owns sys.argv: never parse (and never print usage for)
+        # foreign flags, just hand out parser defaults.
+        return _build_parser().parse_known_args([])[0]
+    return parse_arguments()
+
+
+arguments = _import_safe_parse()
 
 if __name__ == "__main__":
     pass

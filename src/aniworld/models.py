@@ -1197,6 +1197,55 @@ class Episode:
 
         return language_names
 
+    def _generic_ytdlp_extract(self, embeded_link: str) -> str:
+        """
+        Best-effort direct-link extraction via yt-dlp for any embed host.
+
+        Used for providers without a dedicated extractor and as a fallback
+        when a dedicated extractor fails (e.g. the site rotated a provider
+        button to an unknown host).
+
+        Args:
+            embeded_link: Embedded player URL
+
+        Returns:
+            Direct streaming link
+
+        Raises:
+            ValueError: If yt-dlp could not find a direct URL
+        """
+        # Fix for known provider aliases that yt-dlp might not recognize
+        ytdl_link = embeded_link
+        if "m1xdrop.com" in ytdl_link:
+            ytdl_link = ytdl_link.replace("m1xdrop.com", "mixdrop.ag")
+            logging.info(f"Modified URL for yt-dlp (M1xdrop fix): {ytdl_link}")
+
+        ydl_opts: dict = {
+            'quiet': True,
+            'no_warnings': True,
+            'nocheckcertificate': True,
+        }
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(ytdl_link, download=False)
+            if not info:
+                raise ValueError("yt-dlp could not find a direct URL")
+
+            direct = info.get('url')
+            if direct:
+                logging.info("Successfully extracted link using yt-dlp")
+                return str(direct)
+
+            entries = info.get('entries')
+            if entries:
+                entry_list = list(entries)
+                if entry_list:
+                    url = entry_list[0].get('url')
+                    if url:
+                        logging.info("Successfully extracted link (from entries) using yt-dlp")
+                        return str(url)
+
+            raise ValueError("yt-dlp could not find a direct URL")
+
     def _get_direct_link_from_provider(self) -> str:
         """
         Get direct streaming link from the selected provider.
@@ -1215,27 +1264,7 @@ class Episode:
         if provider not in SUPPORTED_PROVIDERS:
             logging.info(f"Provider '{provider}' is not explicitly supported. Trying generic extraction with yt-dlp...")
             try:
-                # Fix for known provider aliases that yt-dlp might not recognize
-                ytdl_link = self.embeded_link
-                if "m1xdrop.com" in ytdl_link:
-                    ytdl_link = ytdl_link.replace("m1xdrop.com", "mixdrop.ag")
-                    logging.info(f"Modified URL for yt-dlp (M1xdrop fix): {ytdl_link}")
-
-                ydl_opts = {
-                    'quiet': True,
-                    'no_warnings': True,
-                    'nocheckcertificate': True,
-                }
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    info = ydl.extract_info(ytdl_link, download=False)
-                    if info and 'url' in info:
-                        logging.info(f"Successfully extracted link using yt-dlp for {provider}")
-                        return info['url']
-                    elif info and 'entries' in info and len(info['entries']) > 0:
-                        logging.info(f"Successfully extracted link (from entries) using yt-dlp for {provider}")
-                        return info['entries'][0].get('url')
-                    
-                    raise ValueError("yt-dlp could not find a direct URL")
+                return self._generic_ytdlp_extract(self.embeded_link)
             except Exception as e:
                 logging.error(f"Generic extraction failed for {provider}: {e}")
                 raise ValueError(
@@ -1253,11 +1282,8 @@ class Episode:
             func = getattr(module, func_name)
 
             # Prepare kwargs for the extractor function
+            # (Luluvdo's `arguments` parameter is optional and defaults to None)
             kwargs = {f"embeded_{provider.lower()}_link": self.embeded_link}
-
-            # Special case for Luluvdo which needs arguments
-            if provider == "Luluvdo":
-                kwargs["arguments"] = arguments
 
             direct_link = func(**kwargs)
 
@@ -1270,9 +1296,22 @@ class Episode:
             logging.error(
                 "Error getting direct link from provider '%s': %s", provider, err
             )
-            raise ValueError(
-                f"Failed to get direct link from provider '{provider}': {err}"
-            ) from err
+            # Sites sometimes rotate a provider button to a host the dedicated
+            # extractor does not know (e.g. s.to listed "Doodstream" but served
+            # a playmogo.com embed). Fall back to generic yt-dlp extraction
+            # before giving up, so downloads survive provider mislabeling.
+            try:
+                fallback = self._generic_ytdlp_extract(self.embeded_link)
+                logging.info(
+                    "Generic yt-dlp extraction succeeded for provider '%s' "
+                    "after the dedicated extractor failed", provider,
+                )
+                return fallback
+            except Exception as fallback_err:
+                raise ValueError(
+                    f"Failed to get direct link from provider '{provider}': {err}; "
+                    f"generic yt-dlp fallback also failed: {fallback_err}"
+                ) from err
 
     def get_redirect_link(self) -> Optional[str]:
         """
