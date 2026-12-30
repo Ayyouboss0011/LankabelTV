@@ -23,7 +23,7 @@ const API = {
         return await res.json();
     },
 
-    async search(query, site) {
+    async search(query, site = 'both') {
         const res = await fetch('/api/search', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

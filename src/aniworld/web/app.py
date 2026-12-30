@@ -20,7 +20,6 @@ from ..sources.browser_sources import (
     BROWSER_SOURCES,
     get_browser_source_episodes,
     resolve_browser_source,
-    search_browser_source,
 )
 from ..sources.registry import is_external_source_url, parse_external_url
 from ..sources.sweetfox.client import (
@@ -546,230 +545,41 @@ class WebApp:
                         {"success": False, "error": "Query cannot be empty"}
                     ), 400
 
-                # Get site parameter (default to both)
+                # Get site parameter (default: unified search over all sources)
                 site = data.get("site", "both")
 
-                # Create wrapper function for search with multi-site support
-                def search_anime_wrapper(keyword, site="both"):
-                    """Wrapper function for anime search with multi-site support"""
-                    from ..search import search_anime
-                    from .. import config
+                from ..sources.search_registry import (
+                    SEARCH_SOURCES,
+                    UNIFIED_SEARCH_MAX_RESULTS,
+                    resolve_site,
+                    search_all,
+                    search_source,
+                )
 
-                    def get_megakino_results():
-                        """Search MegaKino (movies + series) and normalise fields."""
-                        try:
-                            client = MegakinoClient()
-                            mega_results = client.search(keyword)
-                        except Exception as e:
-                            logging.warning(f"Failed to fetch from megakino: {e}")
-                            return []
-
-                        for result in mega_results:
-                            result["site"] = "megakino"
-                            result["base_url"] = client.base_url
-                            result["stream_path"] = ""
-                            result["link"] = result.get("url", "")
-                        return mega_results
-
-                    def get_sweetfox_results():
-                        """Search SweetFox through TMDB and normalise fields."""
-                        try:
-                            return SweetFoxClient().search(keyword)
-                        except Exception as e:
-                            logging.warning(f"Failed to fetch from SweetFox: {e}")
-                            return []
-
-                    def get_streamcloud_results():
-                        """Search StreamCloud (German movies) and normalise fields."""
-                        try:
-                            from ..streamcloud.streamcloud import StreamCloudClient
-
-                            client = StreamCloudClient()
-                            sc_results = client.search(keyword)
-                        except Exception as e:
-                            logging.warning(f"Failed to fetch from streamcloud: {e}")
-                            return []
-
-                        for result in sc_results:
-                            result["site"] = "streamcloud"
-                            result["base_url"] = ""
-                            result["stream_path"] = ""
-                            result["link"] = result.get("url", "")
-                        return sc_results
-
-                    def get_filmpalast_results():
-                        """Search Filmpalast (German movies + series) and normalise fields."""
-                        try:
-                            from ..filmpalast.filmpalast import FilmpalastClient
-
-                            client = FilmpalastClient()
-                            fp_results = client.search(keyword)
-                        except Exception as e:
-                            logging.warning(f"Failed to fetch from filmpalast: {e}")
-                            return []
-
-                        for result in fp_results:
-                            result["site"] = "filmpalast"
-                            result["base_url"] = ""
-                            result["stream_path"] = ""
-                            result["link"] = result.get("url", "")
-                        return fp_results
-
-                    def get_browser_results(source_key, limit=20):
-                        """Search a TMDB-keyed browser source."""
-                        try:
-                            return search_browser_source(
-                                source_key, keyword, limit=limit
-                            )
-                        except Exception as e:
-                            logging.warning(
-                                f"Failed to fetch from {source_key}: {e}"
-                            )
-                            return []
-
-                    if site == "both":
-                        # Search all sites and combine the results
-                        aniworld_results = []
-                        sto_results = []
-                        mega_results = []
-                        sweetfox_results = []
-                        browser_results = []
-
-                        try:
-                            aniworld_results = search_anime(keyword=keyword, only_return=True, site="aniworld.to")
-                        except Exception as e:
-                            logging.warning(f"Failed to fetch from aniworld: {e}")
-
-                        try:
-                            sto_results = search_anime(keyword=keyword, only_return=True, site="s.to")
-                        except Exception as e:
-                            logging.warning(f"Failed to fetch from s.to: {e}")
-
-                        mega_results = get_megakino_results()
-                        sweetfox_results = get_sweetfox_results()
-                        streamcloud_results = get_streamcloud_results()
-                        filmpalast_results = get_filmpalast_results()
-                        for source_key in BROWSER_SOURCES:
-                            browser_results.extend(
-                                get_browser_results(source_key, limit=6)
-                            )
-
-                        # Combine and deduplicate results
-                        all_results = []
-                        seen_slugs = set()
-
-                        # Add MegaKino results first (directly playable movies/series)
-                        for mega in mega_results:
-                            mega_url = mega.get("link", "")
-                            if mega_url and mega_url not in seen_slugs:
-                                all_results.append(mega)
-                                seen_slugs.add(mega_url)
-
-                        # Add StreamCloud results (German-dubbed movies)
-                        for sc in streamcloud_results:
-                            sc_url = sc.get("link", "")
-                            if sc_url and sc_url not in seen_slugs:
-                                all_results.append(sc)
-                                seen_slugs.add(sc_url)
-
-                        # Add Filmpalast results (German movies + series)
-                        for fp in filmpalast_results:
-                            fp_url = fp.get("link", "")
-                            if fp_url and fp_url not in seen_slugs:
-                                all_results.append(fp)
-                                seen_slugs.add(fp_url)
-
-                        for sweetfox in sweetfox_results:
-                            sweetfox_url = sweetfox.get("link", "")
-                            if sweetfox_url and sweetfox_url not in seen_slugs:
-                                all_results.append(sweetfox)
-                                seen_slugs.add(sweetfox_url)
-
-                        for browser_result in browser_results:
-                            browser_url = browser_result.get("link", "")
-                            if browser_url and browser_url not in seen_slugs:
-                                all_results.append(browser_result)
-                                seen_slugs.add(browser_url)
-
-                        # Add aniworld results
-                        for anime in aniworld_results:
-                            slug = anime.get("link", "")
-                            if slug and slug not in seen_slugs:
-                                anime["site"] = "aniworld.to"
-                                anime["base_url"] = config.ANIWORLD_TO
-                                anime["stream_path"] = "anime/stream"
-                                all_results.append(anime)
-                                seen_slugs.add(slug)
-
-                        # Add s.to results, but skip duplicates
-                        for anime in sto_results:
-                            slug = anime.get("link", "")
-                            if slug and slug not in seen_slugs:
-                                anime["site"] = "s.to"
-                                anime["base_url"] = config.S_TO
-                                # s.to search results might already include "serie/" path
-                                if slug.startswith("serie/"):
-                                    anime["stream_path"] = ""
-                                else:
-                                    anime["stream_path"] = "serie/stream"
-                                all_results.append(anime)
-                                seen_slugs.add(slug)
-
-                        return all_results
-
-                    elif site == "s.to":
-                        # Single site search - s.to
-                        try:
-                            results = search_anime(keyword=keyword, only_return=True, site="s.to")
-                            for anime in results:
-                                anime["site"] = "s.to"
-                                anime["base_url"] = config.S_TO
-                                anime["stream_path"] = "serie/stream"
-                            return results
-                        except Exception as e:
-                            logging.error(f"s.to search failed: {e}")
-                            return []
-
-                    elif site in ("megakino", "movies"):
-                        # MegaKino search (movies + series); "movies" is a legacy alias
-                        results = get_megakino_results()
-                        if site == "movies":
-                            results = [r for r in results if r.get("media_type") == "movie"]
-                        return results
-
-                    elif site == "streamcloud":
-                        # StreamCloud search (German-dubbed movies)
-                        return get_streamcloud_results()
-
-                    elif site == "filmpalast":
-                        # Filmpalast search (German movies + series)
-                        return get_filmpalast_results()
-
-                    elif site == "sweetfox":
-                        return get_sweetfox_results()
-
-                    elif site in BROWSER_SOURCES:
-                        return get_browser_results(site)
-
-                    else:
-                        # Single site search - aniworld.to (default)
-                        try:
-                            results = search_anime(keyword=keyword, only_return=True, site="aniworld.to")
-                            for anime in results:
-                                anime["site"] = "aniworld.to"
-                                anime["base_url"] = config.ANIWORLD_TO
-                                anime["stream_path"] = "anime/stream"
-                            return results
-                        except Exception as e:
-                            logging.error(f"aniworld.to search failed: {e}")
-                            return []
-
-                # Use wrapper function
-                results = search_anime_wrapper(query, site)
+                mode, source = resolve_site(site)
+                source_errors = {}
+                if mode == "unified":
+                    # One query, every registered source, in parallel.
+                    results, source_errors = search_all(query)
+                    if source_errors:
+                        logging.info(
+                            "Unified search %r: sources without results: %s",
+                            query,
+                            source_errors,
+                        )
+                elif source is not None:
+                    results = search_source(source, query)
+                    if site == "movies":
+                        # Legacy alias: MegaKino, movies only.
+                        results = [
+                            r for r in results if r.get("media_type") == "movie"
+                        ]
+                else:  # pragma: no cover - resolve_site always returns a source
+                    results = []
 
                 # Process results - simplified without episode fetching
                 processed_results = []
-                for anime in results[:50]:  # Limit to 50 results
+                for anime in results[:UNIFIED_SEARCH_MAX_RESULTS]:
                     # Get the link and construct full URL if needed
                     link = anime.get("link", "")
                     anime_site = anime.get("site", "aniworld")
@@ -832,6 +642,13 @@ class WebApp:
                         "success": True,
                         "results": processed_results,
                         "count": len(processed_results),
+                        # Registry of all searchable sources, so the UI can
+                        # render source filters without hardcoded lists.
+                        "sources": [
+                            {"key": s.key, "label": s.label, "kind": s.kind}
+                            for s in SEARCH_SOURCES
+                        ],
+                        "source_errors": source_errors,
                     }
                 )
 
@@ -840,6 +657,22 @@ class WebApp:
                 return jsonify(
                     {"success": False, "error": f"Search failed: {str(err)}"}
                 ), 500
+
+        @self.app.route("/api/search-sources")
+        @self._require_api_auth
+        def api_search_sources():
+            """List every registered search source (key + label)."""
+            from ..sources.search_registry import SEARCH_SOURCES
+
+            return jsonify(
+                {
+                    "success": True,
+                    "sources": [
+                        {"key": s.key, "label": s.label, "kind": s.kind}
+                        for s in SEARCH_SOURCES
+                    ],
+                }
+            )
 
         @self.app.route("/api/episode/providers", methods=["POST"])
         @self._require_api_auth

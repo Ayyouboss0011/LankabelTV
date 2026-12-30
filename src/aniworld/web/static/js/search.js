@@ -19,11 +19,15 @@ export const Search = {
         homeError: document.getElementById('home-error'),
         retryHome: document.getElementById('retry-home'),
         filterSection: document.getElementById('filter-section'),
+        sourceFilterSection: document.getElementById('source-filter-section'),
+        sourceFilterOptions: document.getElementById('source-filter-options'),
         resultsCount: document.getElementById('results-count')
     },
 
     currentResults: [],
     currentFilter: 'all',
+    currentSourceFilter: 'all',
+    sourceLabels: {},
     homeData: null,
     currentShelf: 'series',
 
@@ -101,14 +105,12 @@ export const Search = {
         if (!query) {
             UI.showHomeContent();
             if (this.elements.filterSection) this.elements.filterSection.style.display = 'none';
+            if (this.elements.sourceFilterSection) this.elements.sourceFilterSection.style.display = 'none';
             return;
         }
 
-        const siteRadios = document.querySelectorAll('input[name="site"]');
-        let selectedSite = 'both';
-        siteRadios.forEach(radio => { if (radio.checked) selectedSite = radio.value; });
-
         this.currentFilter = 'all';
+        this.currentSourceFilter = 'all';
         document.querySelectorAll('.filter-btn').forEach(button => {
             const isAll = button.dataset.filter === 'all';
             button.classList.toggle('active', isAll);
@@ -117,15 +119,22 @@ export const Search = {
 
         UI.showLoadingState();
         if (this.elements.filterSection) this.elements.filterSection.style.display = 'none';
+        if (this.elements.sourceFilterSection) this.elements.sourceFilterSection.style.display = 'none';
         button.disabled = true;
         button.setAttribute('aria-busy', 'true');
         button.textContent = 'Searching…';
 
         try {
-            const data = await API.search(query, selectedSite);
+            // One query, every registered source — the backend searches
+            // them all in parallel, so no source has to be picked up front.
+            const data = await API.search(query);
             if (!data) return;
             if (data.success) {
                 this.currentResults = data.results || [];
+                if (Array.isArray(data.sources)) {
+                    this.sourceLabels = {};
+                    data.sources.forEach(s => { this.sourceLabels[s.key] = s.label; });
+                }
                 this.applyFilter();
                 if (this.elements.filterSection) this.elements.filterSection.style.display = 'flex';
             } else {
@@ -165,11 +174,84 @@ export const Search = {
     applyFilter() {
         let filtered = this.currentResults;
         if (this.currentFilter === 'series') {
-            filtered = this.currentResults.filter(result => result.media_type !== 'movie');
+            filtered = filtered.filter(result => result.media_type !== 'movie');
         } else if (this.currentFilter === 'movies') {
-            filtered = this.currentResults.filter(result => result.media_type === 'movie');
+            filtered = filtered.filter(result => result.media_type === 'movie');
         }
+        if (this.currentSourceFilter !== 'all') {
+            filtered = filtered.filter(result => (result.site || 'aniworld.to') === this.currentSourceFilter);
+        }
+        this.renderSourceFilters();
         this.displaySearchResults(filtered);
+    },
+
+    /**
+     * Render one filter chip per source that actually contributed results.
+     * The chip list is derived from the results themselves (labels come from
+     * the backend registry), so new providers show up automatically.
+     */
+    renderSourceFilters() {
+        const section = this.elements.sourceFilterSection;
+        const container = this.elements.sourceFilterOptions;
+        if (!section || !container) return;
+
+        const counts = new Map();
+        this.currentResults.forEach(result => {
+            const site = result.site || 'aniworld.to';
+            counts.set(site, (counts.get(site) || 0) + 1);
+        });
+
+        container.innerHTML = '';
+        if (counts.size <= 1) {
+            // Nothing to filter — hide the whole row.
+            section.style.display = 'none';
+            this.currentSourceFilter = 'all';
+            return;
+        }
+        section.style.display = 'flex';
+
+        const makeChip = (key, label, count, isActive) => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'source-chip' + (isActive ? ' active' : '');
+            chip.dataset.source = key;
+            chip.setAttribute('aria-pressed', String(isActive));
+            const countHtml = count === null ? '' : ` <span class="source-chip-count">${count}</span>`;
+            chip.innerHTML = `${escapeHtml(label)}${countHtml}`;
+            chip.addEventListener('click', () => {
+                this.currentSourceFilter = key;
+                this.applyFilter();
+            });
+            return chip;
+        };
+
+        container.appendChild(
+            makeChip('all', 'All sources', this.currentResults.length, this.currentSourceFilter === 'all')
+        );
+        // Registry order first (stable), then any leftover sites.
+        const registryKeys = Object.keys(this.sourceLabels);
+        const ordered = [
+            ...registryKeys.filter(key => counts.has(key)),
+            ...[...counts.keys()].filter(key => !registryKeys.includes(key)).sort()
+        ];
+        ordered.forEach(key => {
+            const label = this.sourceLabels[key] || this.fallbackSourceLabel(key);
+            container.appendChild(makeChip(key, label, counts.get(key), this.currentSourceFilter === key));
+        });
+    },
+
+    fallbackSourceLabel(site) {
+        const labels = {
+            'aniworld.to': 'AniWorld',
+            's.to': 'S.to',
+            megakino: 'MegaKino',
+            streamcloud: 'StreamCloud',
+            filmpalast: 'Filmpalast',
+            sweetfox: 'SweetFox',
+            cinelite: 'CineLite',
+            cinejoy: 'Cinejoy'
+        };
+        return labels[site] || site;
     },
 
     createAnimeCard(anime) {
@@ -193,14 +275,7 @@ export const Search = {
         }
 
         const isMovie = anime.media_type === 'movie';
-        const sourceLabel = anime.site === 's.to'
-            ? 'S.to'
-            : anime.site === 'megakino' ? 'MegaKino'
-            : anime.site === 'streamcloud' ? 'StreamCloud'
-            : anime.site === 'filmpalast' ? 'Filmpalast'
-            : anime.site === 'sweetfox' ? 'SweetFox'
-            : anime.site === 'cinelite' ? 'CineLite'
-            : anime.site === 'cinejoy' ? 'Cinejoy' : 'AniWorld';
+        const sourceLabel = this.sourceLabels[anime.site] || this.fallbackSourceLabel(anime.site);
         const typeLabel = isMovie ? 'Movie' : 'Series';
 
         card.innerHTML = `

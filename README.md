@@ -13,7 +13,7 @@ LankabelTV downloads and streams anime from aniworld.to. Series and movies come 
 ## Features
 
 - Web interface for search, download management and settings, with optional user accounts and login.
-- Combined search across aniworld.to, serienstream.to, MegaKino, SweetFox, CineLite and Cinejoy.
+- Unified search: one query searches every registered source in parallel (aniworld.to, serienstream.to, MegaKino, StreamCloud, Filmpalast, SweetFox, CineLite, Cinejoy) — no source picking up front. Results arrive with source filter chips (with counts) plus series/movie filters, and new sources are added by a single registry entry in `src/aniworld/sources/search_registry.py` without any frontend change.
 - Movie and series downloads from SweetFox, CineLite and Cinejoy in the best available quality. The resolvers use real browser sessions where needed (Turnstile) and pick the highest video track plus a matching audio track.
 - Cinejoy resolves direct HLS streams up to 4K/HDR when available; CineLite resolves its HLS sources through the Turnstile-protected embed player.
 - SweetFox quality transparency: provider badges show the expected quality class, and a per-episode "Check quality" action resolves the actual stream (resolution, dimensions, bitrate, HDR/HEVC) before downloading.
@@ -85,11 +85,16 @@ Without further options the interface runs on port 5000 and binds to localhost o
 The interface includes:
 
 - A front page with recently added series, anime, movies and German-dubbed movies, switchable via the Series, Anime, Movies, German and Filmpalast tabs.
-- Combined search across all catalogues, including StreamCloud and Filmpalast (German-dubbed movies and series) and SweetFox with 4K availability badges.
+- Unified search: one query searches every registered catalogue in parallel (aniworld.to, serienstream.to, MegaKino, StreamCloud, Filmpalast, SweetFox, CineLite, Cinejoy). No source has to be picked up front; after the search, source filter chips with result counts narrow the list down, next to the series/movie filter.
+- Extensible sources: a new catalogue is added with a single entry in `src/aniworld/sources/search_registry.py` — the API and the filter chips pick it up automatically, no frontend change needed.
 - Click a title card to open the details modal with images, cast and trailer (TMDB metadata), then continue with "Choose episodes" to download.
 - A download manager with real-time progress and queue control.
 - Trackers: add a series as "Track for new episodes" and the system checks hourly. Language and provider for automatic downloads are configurable.
 - Settings for language and provider preferences.
+
+![LankabelTV unified search](readme_unified_search.png)
+
+*The unified search: one query hits all catalogues in parallel. The "Sources" chip row (with per-source result counts) filters the combined results — replacing the old per-source radio selection.*
 
 ![LankabelTV title details modal](readme_details_modal.png)
 

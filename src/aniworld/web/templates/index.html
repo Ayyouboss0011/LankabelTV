@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Search AniWorld, S.to, MegaKino, SweetFox, CineLite and Cinejoy, choose episodes and manage downloads from one LankabelTV library.">
+    <meta name="description" content="Search AniWorld, S.to, MegaKino, StreamCloud, Filmpalast, SweetFox, CineLite and Cinejoy in one unified query, choose episodes and manage downloads from one LankabelTV library.">
     <title>LankabelTV Library</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -83,56 +83,15 @@
         <main id="main-view" class="view" role="tabpanel" aria-labelledby="tab-home">
             <section class="find-header" aria-labelledby="find-title">
                 <div class="find-header__intro">
-                    <h1 id="find-title">Search AniWorld, S.to, MegaKino and more</h1>
-                    <p class="lead">Find anime, series and films across all sources.</p>
+                    <h1 id="find-title">Search every source at once</h1>
+                    <p class="lead">One search covers AniWorld, S.to, MegaKino, StreamCloud, Filmpalast, SweetFox, CineLite and Cinejoy — filter the results afterwards, no source picking up front.</p>
                 </div>
                 <form class="search-form" id="searchForm" role="search">
-                    <fieldset class="source-choice">
-                        <legend>Source</legend>
-                        <div class="source-choice__options">
-                            <span class="source-option">
-                                <input type="radio" name="site" value="aniworld.to" id="site-aniworld">
-                                <label class="radio-label" for="site-aniworld">AniWorld</label>
-                            </span>
-                            <span class="source-option">
-                                <input type="radio" name="site" value="s.to" id="site-sto">
-                                <label class="radio-label" for="site-sto">S.to</label>
-                            </span>
-                            <span class="source-option">
-                                <input type="radio" name="site" value="megakino" id="site-megakino">
-                                <label class="radio-label" for="site-megakino">MegaKino</label>
-                            </span>
-                            <span class="source-option">
-                                <input type="radio" name="site" value="streamcloud" id="site-streamcloud">
-                                <label class="radio-label" for="site-streamcloud">StreamCloud (DE)</label>
-                            </span>
-                            <span class="source-option">
-                                <input type="radio" name="site" value="filmpalast" id="site-filmpalast">
-                                <label class="radio-label" for="site-filmpalast">Filmpalast (DE)</label>
-                            </span>
-                            <span class="source-option">
-                                <input type="radio" name="site" value="sweetfox" id="site-sweetfox">
-                                <label class="radio-label" for="site-sweetfox">SweetFox</label>
-                            </span>
-                            <span class="source-option">
-                                <input type="radio" name="site" value="cinelite" id="site-cinelite">
-                                <label class="radio-label" for="site-cinelite">CineLite</label>
-                            </span>
-                            <span class="source-option">
-                                <input type="radio" name="site" value="cinejoy" id="site-cinejoy">
-                                <label class="radio-label" for="site-cinejoy">Cinejoy</label>
-                            </span>
-                            <span class="source-option">
-                                <input type="radio" name="site" value="both" id="site-both" checked>
-                                <label class="radio-label" for="site-both">All</label>
-                            </span>
-                        </div>
-                    </fieldset>
                     <label class="field-label" for="search-input">Search the catalogue</label>
                     <div class="search-form__row">
                         <div class="search-field">
                             <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
-                            <input type="search" id="search-input" class="search-input" placeholder="Title, series or film" autocomplete="off">
+                            <input type="search" id="search-input" class="search-input" placeholder="Title, series or film — all sources" autocomplete="off">
                         </div>
                         <button id="search-btn" class="button button--primary" type="submit">Search</button>
                     </div>
@@ -146,6 +105,11 @@
                     <button class="filter-btn" type="button" data-filter="series" aria-pressed="false">Series</button>
                     <button class="filter-btn" type="button" data-filter="movies" aria-pressed="false">Movies</button>
                 </div>
+            </div>
+
+            <div class="filter-section filter-section--sources" id="source-filter-section" style="display: none;">
+                <span class="filter-label" id="source-filter-label">Sources</span>
+                <div class="source-filter-chips" id="source-filter-options" role="group" aria-labelledby="source-filter-label"></div>
             </div>
 
             <section class="results-section" id="results-section" aria-labelledby="results-title" style="display: none;">
