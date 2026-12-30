@@ -7,9 +7,11 @@ import os
 import time
 import threading
 import webbrowser
+from collections import OrderedDict
 from datetime import datetime
 from functools import wraps
-from flask import Flask, render_template, jsonify, request, session, redirect, url_for
+from urllib.parse import urlparse
+from flask import Flask, Response, render_template, jsonify, request, session, redirect, url_for
 
 from .. import config
 from ..models import Episode
@@ -33,6 +35,15 @@ from ..sources.sweetfox.players import (
     normalize_provider,
 )
 from ..sources.sweetfox.resolver import resolve_best, resolve_provider
+
+# ---------------------------------------------------------------------------
+# Cover image proxy cache (in-memory, bounded)
+# ---------------------------------------------------------------------------
+_COVER_CACHE: "OrderedDict[str, tuple]" = OrderedDict()
+_COVER_CACHE_LOCK = threading.Lock()
+_COVER_CACHE_MAX = 128  # entries (~25 MB worst case)
+_COVER_CACHE_TTL = 6 * 3600  # seconds
+_COVER_MAX_BYTES = 8 * 1024 * 1024
 
 
 class WebApp:
@@ -1726,6 +1737,87 @@ class WebApp:
                 return jsonify(
                     {"success": False, "error": "Failed to get queue status"}
                 ), 500
+
+        @self.app.route("/api/cover")
+        @self._require_api_auth
+        def api_cover():
+            """Serve catalogue cover images through the backend.
+
+            s.to always answers with AVIF (even when JPEG was requested via
+            Accept) and some networks block the catalogue hosts outright,
+            which leaves thumbnails unrendered. Fetching covers server-side
+            and normalising them to JPEG removes both problems: the browser
+            only ever talks to this origin.
+            """
+            import requests as _requests
+
+            raw = request.args.get("url", "")
+            if not raw:
+                return jsonify({"success": False, "error": "url parameter required"}), 400
+            try:
+                parsed = urlparse(raw)
+            except ValueError:
+                return jsonify({"success": False, "error": "Invalid url"}), 400
+            host = (parsed.hostname or "").lower()
+            allowed_hosts = {
+                "serienstream.to", "www.serienstream.to",
+                "aniworld.to", "www.aniworld.to",
+            }
+            if parsed.scheme != "https" or host not in allowed_hosts:
+                return jsonify({"success": False, "error": "Host not allowed"}), 403
+
+            # Normalise to JPEG where the catalogue supports it.
+            fetch_url = raw
+            if "format=" not in parsed.query:
+                sep = "&" if parsed.query else "?"
+                fetch_url = f"{raw}{sep}format=jpg"
+
+            now = time.time()
+            cached = None
+            with _COVER_CACHE_LOCK:
+                entry = _COVER_CACHE.get(fetch_url)
+                if entry is not None:
+                    if now - entry[2] < _COVER_CACHE_TTL:
+                        _COVER_CACHE.move_to_end(fetch_url)
+                        cached = entry
+                    else:
+                        del _COVER_CACHE[fetch_url]
+            if cached is not None:
+                content_type, data = cached[0], cached[1]
+            else:
+                try:
+                    resp = _requests.get(
+                        fetch_url,
+                        timeout=15,
+                        headers={
+                            "User-Agent": (
+                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                                "Chrome/126.0.0.0 Safari/537.36"
+                            ),
+                            "Referer": f"{parsed.scheme}://{host}/",
+                            "Accept": "image/avif,image/webp,image/jpeg,image/*,*/*;q=0.8",
+                        },
+                    )
+                    resp.raise_for_status()
+                except Exception as err:
+                    logging.warning("Cover proxy fetch failed for %s: %s", fetch_url, err)
+                    return jsonify({"success": False, "error": "Cover unavailable"}), 502
+                content_type = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if not content_type.startswith("image/"):
+                    return jsonify({"success": False, "error": "Not an image"}), 502
+                data = resp.content
+                if len(data) > _COVER_MAX_BYTES:
+                    return jsonify({"success": False, "error": "Cover too large"}), 502
+                with _COVER_CACHE_LOCK:
+                    _COVER_CACHE[fetch_url] = (content_type, data, now)
+                    _COVER_CACHE.move_to_end(fetch_url)
+                    while len(_COVER_CACHE) > _COVER_CACHE_MAX:
+                        _COVER_CACHE.popitem(last=False)
+
+            response = Response(data, mimetype=content_type)
+            response.headers["Cache-Control"] = "public, max-age=86400"
+            return response
 
         @self.app.route("/api/popular-new")
         @self._require_api_auth

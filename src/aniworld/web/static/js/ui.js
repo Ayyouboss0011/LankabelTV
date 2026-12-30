@@ -21,6 +21,27 @@ export function escapeAttr(text) {
     return escapeHtml(text).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+/**
+ * Rewrite catalogue cover URLs (serienstream.to / aniworld.to) so the
+ * browser loads them through the backend cover proxy. This avoids blank
+ * thumbnails caused by ad blockers, DNS-level filters or AVIF-only
+ * responses from the catalogue hosts. Foreign hosts pass through unchanged.
+ */
+export function coverSrc(url) {
+    if (!url || typeof url !== 'string') return '';
+    if (url.startsWith('/api/cover')) return url;
+    try {
+        const parsed = new URL(url, window.location.origin);
+        const host = parsed.hostname.toLowerCase();
+        if (['serienstream.to', 'www.serienstream.to', 'aniworld.to', 'www.aniworld.to'].includes(host)) {
+            return '/api/cover?url=' + encodeURIComponent(url);
+        }
+    } catch (error) {
+        return url;
+    }
+    return url;
+}
+
 export const UI = {
     elements: {
         homeContent: document.getElementById('home-content'),

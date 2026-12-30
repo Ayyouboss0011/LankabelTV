@@ -3,7 +3,7 @@
  */
 
 import API from './api.js';
-import { UI, escapeAttr, escapeHtml, showNotification } from './ui.js';
+import { UI, escapeAttr, escapeHtml, coverSrc, showNotification } from './ui.js';
 import { Details } from './details.js';
 
 export const Search = {
@@ -319,6 +319,7 @@ export const Search = {
             }
             coverUrl = coverUrl.replace('150x225', '220x330');
         }
+        coverUrl = coverSrc(coverUrl);
 
         const isMovie = anime.media_type === 'movie';
         const sourceLabel = this.sourceLabels[anime.site] || this.fallbackSourceLabel(anime.site);
@@ -468,9 +469,9 @@ export const Search = {
             : anime.url || '#';
         card.href = seriesUrl;
         card.title = fullTitle;
-        const coverUrl = typeof anime.cover === 'string'
-            ? anime.cover.replace('_150x225.png', '_220x330.png')
-            : '';
+        const coverUrl = coverSrc(
+            typeof anime.cover === 'string' ? anime.cover.replace('_150x225.png', '_220x330.png') : ''
+        );
 
         card.innerHTML = `
             <span class="home-anime-cover">
@@ -508,7 +509,7 @@ export const Search = {
         const badge = `S${String(ep.season ?? 0).padStart(2, '0')}E${String(ep.episode ?? 0).padStart(2, '0')}`;
         card.href = ep.series_url || '#';
         card.title = `${fullTitle} – ${badge}${ep.date ? ' · ' + ep.date : ''}`;
-        const coverUrl = typeof ep.cover === 'string' ? ep.cover : '';
+        const coverUrl = coverSrc(typeof ep.cover === 'string' ? ep.cover : '');
 
         card.innerHTML = `
             <span class="home-anime-cover">
@@ -551,7 +552,7 @@ export const Search = {
         const year = movie.year ? String(movie.year) : '';
         card.href = movie.url || '#';
         card.title = year ? `${fullTitle} (${year})` : fullTitle;
-        const coverUrl = typeof movie.cover === 'string' ? movie.cover : '';
+        const coverUrl = coverSrc(typeof movie.cover === 'string' ? movie.cover : '');
 
         card.innerHTML = `
             <span class="home-anime-cover">
