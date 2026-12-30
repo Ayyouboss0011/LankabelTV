@@ -191,8 +191,9 @@ export const Download = {
         if (this.elements.selectionHint) this.elements.selectionHint.textContent = 'Select at least one episode.';
         this.updateSelectedCount();
 
+        let pathData = null;
         try {
-            const pathData = await API.getDownloadPath();
+            pathData = await API.getDownloadPath();
             const downloadPath = pathData.path || pathData.series_path || pathData.movie_path || '';
             if (this.elements.downloadPath) this.elements.downloadPath.textContent = downloadPath;
             const pathRow = this.elements.downloadPath?.closest('.download-path');
@@ -202,6 +203,19 @@ export const Download = {
         try {
             const data = await API.getEpisodes(episodeUrl, animeTitle);
             if (data.success) {
+                // Refine the path display: movie-only payloads (megakino:movie:,
+                // streamcloud:movie:, filmpalast:movie:, …) download into the
+                // movie directory, so show that path instead of the series one.
+                try {
+                    const epUrls = [
+                        ...Object.values(data.episodes || {}).flat(),
+                        ...(data.movies || []),
+                    ].map(e => e.url || '');
+                    const isMoviePayload = epUrls.length > 0 && epUrls.every(u => u.includes(':movie:'));
+                    if (isMoviePayload && pathData && pathData.movie_path && this.elements.downloadPath) {
+                        this.elements.downloadPath.textContent = pathData.movie_path;
+                    }
+                } catch (pathErr) { /* display-only, ignore */ }
                 this.state.availableEpisodes = data.episodes;
                 this.state.availableMovies = data.movies || [];
                 this.renderEpisodeTree();
