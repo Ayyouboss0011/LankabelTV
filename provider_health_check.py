@@ -210,7 +210,16 @@ def live_checks(max_episodes=2, timeout=CALL_TIMEOUT_S) -> Dict[str, Any]:
                     record(provider, "OK")
                     continue
                 if err is not None:
-                    record(provider, "FAIL", f"{ep.link} [lang {lang_id}]: {err}")
+                    # Doodstream "encoding in queue" = the file is not available
+                    # server-side yet; the extractor signals this with a
+                    # distinctive message (it already fetched the page, so no
+                    # extra request is needed). That is a data state, not a
+                    # broken extractor — record SKIP so it cannot fail the run.
+                    if provider == "Doodstream" and "file not ready: encoding in queue" in str(err):
+                        record(provider, "SKIP",
+                               f"{ep.link} [lang {lang_id}]: file unavailable (encoding in queue)")
+                    else:
+                        record(provider, "FAIL", f"{ep.link} [lang {lang_id}]: {err}")
                     continue
                 # get_direct_link returned None: re-run low level for detail
                 try:
@@ -218,8 +227,16 @@ def live_checks(max_episodes=2, timeout=CALL_TIMEOUT_S) -> Dict[str, Any]:
                     record(provider, "OK" if detail_link else "FAIL",
                            "" if detail_link else f"{ep.link} [lang {lang_id}]: returned None")
                 except Exception as err2:
-                    record(provider, "FAIL",
-                           f"{ep.link} [lang {lang_id}]: {type(err2).__name__}: {err2}")
+                    # get_direct_link swallows exceptions and returns None, so
+                    # the real error surfaces here. Doodstream "file not ready
+                    # (encoding in queue)" is a server-side file state, not an
+                    # extractor failure -> record SKIP so it cannot fail the run.
+                    if provider == "Doodstream" and "file not ready: encoding in queue" in str(err2):
+                        record(provider, "SKIP",
+                               f"{ep.link} [lang {lang_id}]: file unavailable (encoding in queue)")
+                    else:
+                        record(provider, "FAIL",
+                               f"{ep.link} [lang {lang_id}]: {type(err2).__name__}: {err2}")
 
     try:
         # --- s.to: current new episodes ---
@@ -248,14 +265,18 @@ def live_checks(max_episodes=2, timeout=CALL_TIMEOUT_S) -> Dict[str, Any]:
             if err or not pn:
                 notes.append(f"ANIWORLD FAIL: popular/new list: {err or 'empty'}")
             else:
-                candidates = (pn.get("new") or []) + (pn.get("popular") or [])
-                slugs = [c.get("link") for c in candidates if c.get("link")][:3]
+                # Popular first: established titles reliably have streams,
+                # while fresh "new" uploads often do not (yet).
+                candidates = (pn.get("popular") or []) + (pn.get("new") or [])
+                slugs = [c.get("link") for c in candidates if c.get("link")][:8]
                 loaded = False
+                pages_ok = 0
                 for slug in slugs:
                     aw_url = f"https://aniworld.to/anime/{slug}/staffel-1/episode-1"
                     try:
                         ep_aw = Episode(link=aw_url)
                         ep_aw.auto_fill_details()
+                        pages_ok += 1
                     except Exception:
                         continue  # try the next candidate
                     if not ep_aw.provider:
@@ -264,7 +285,13 @@ def live_checks(max_episodes=2, timeout=CALL_TIMEOUT_S) -> Dict[str, Any]:
                     loaded = True
                     break
                 if not loaded:
-                    notes.append("ANIWORLD FAIL: none of the candidate episodes could be loaded")
+                    if pages_ok == 0:
+                        notes.append("ANIWORLD FAIL: none of the candidate episodes could be loaded")
+                    else:
+                        notes.append(
+                            f"ANIWORLD NOTE: {pages_ok} candidate episode pages parsed but none "
+                            "had streams yet (fresh uploads); parser OK"
+                        )
         except Exception as err:
             notes.append(f"ANIWORLD FAIL: {type(err).__name__}: {err}")
 
@@ -375,8 +402,13 @@ def live_checks(max_episodes=2, timeout=CALL_TIMEOUT_S) -> Dict[str, Any]:
         statuses = entry["statuses"]
         if statuses.get("OK"):
             verdict = "OK"
-        else:
+        elif statuses.get("FAIL"):
             verdict = "FAIL"
+        else:
+            # Only SKIP/WARN calls (e.g. every test file was server-side
+            # unavailable). Not a provider failure — surface as SKIP so the
+            # run stays green while the detail notes explain why.
+            verdict = "SKIP"
         live[provider] = {
             "status": verdict,
             "calls": statuses,
@@ -405,7 +437,7 @@ def print_report(static, live, as_json=False):
         print("=" * 64)
         for name, res in sorted(live.get("providers", {}).items()):
             calls = ", ".join(f"{k}={v}" for k, v in res["calls"].items())
-            mark = {"OK": "ok  ", "FAIL": "FAIL"}[res["status"]]
+            mark = {"OK": "ok  ", "FAIL": "FAIL", "SKIP": "skip"}[res["status"]]
             print(f"  [{mark}] {name:<14} calls: {calls}")
             for d in res["details"]:
                 print(f"         ! {d}")
@@ -415,9 +447,10 @@ def print_report(static, live, as_json=False):
     all_results = list(static.values()) + [v for v in (live or {}).get("providers", {}).values()]
     failures = [r for r in all_results if r.get("status") == "FAIL"]
     warns = [r for r in all_results if r.get("status") == "WARN"]
+    skips = [r for r in all_results if r.get("status") == "SKIP"]
     print("=" * 64)
-    print(f"SUMMARY: {len(all_results) - len(failures) - len(warns)} ok, "
-          f"{len(warns)} warn, {len(failures)} FAIL")
+    print(f"SUMMARY: {len(all_results) - len(failures) - len(warns) - len(skips)} ok, "
+          f"{len(warns)} warn, {len(skips)} skip, {len(failures)} FAIL")
     if any("FAIL" in n for n in (live or {}).get("notes", [])):
         print("SUMMARY: site-level FAILURES present (see notes above)")
 

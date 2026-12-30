@@ -80,6 +80,18 @@ def _extract_pass_md5_url(content: str, embed_url: str) -> str:
     """Extract pass_md5 URL from page content (resolved against the embed host)."""
     pass_md5_url = _extract_data(PASS_MD5_PATTERN, content)
     if not pass_md5_url:
+        # DoodStream mirrors sometimes serve a variant of the embed page with
+        # no pass_md5 gate at all: the player polls ``/dood?op=enc_status``
+        # which answers "Video encoding in queue". That means the file is not
+        # available server-side yet (upload still processing / removed) — a
+        # data state, NOT an extractor failure. Signal it with a distinctive
+        # message so callers (the health check) can tell "file not ready"
+        # apart from a genuinely broken gate.
+        if "enc_status" in content or "encoding in queue" in content:
+            raise ValueError(
+                f"Doodstream file not ready: encoding in queue "
+                f"(no pass_md5 gate) for {embed_url}"
+            )
         raise ValueError(f"pass_md5 URL not found in {embed_url}")
 
     if not pass_md5_url.startswith("http"):
