@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Search AniWorld, S.to and MegaKino, choose episodes and manage downloads from one LankabelTV library.">
+    <meta name="description" content="Search AniWorld, S.to, MegaKino, SweetFox, CineLite and Cinejoy, choose episodes and manage downloads from one LankabelTV library.">
     <title>LankabelTV Library</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -83,8 +83,8 @@
         <main id="main-view" class="view" role="tabpanel" aria-labelledby="tab-home">
             <section class="find-header" aria-labelledby="find-title">
                 <div class="find-header__intro">
-                    <h1 id="find-title">Search AniWorld, S.to and MegaKino</h1>
-                    <p class="lead">Find anime, series and films across all three catalogues.</p>
+                    <h1 id="find-title">Search AniWorld, S.to, MegaKino and more</h1>
+                    <p class="lead">Find anime, series and films across all sources.</p>
                 </div>
                 <form class="search-form" id="searchForm" role="search">
                     <fieldset class="source-choice">
@@ -101,6 +101,22 @@
                             <span class="source-option">
                                 <input type="radio" name="site" value="megakino" id="site-megakino">
                                 <label class="radio-label" for="site-megakino">MegaKino</label>
+                            </span>
+                            <span class="source-option">
+                                <input type="radio" name="site" value="streamcloud" id="site-streamcloud">
+                                <label class="radio-label" for="site-streamcloud">StreamCloud (DE)</label>
+                            </span>
+                            <span class="source-option">
+                                <input type="radio" name="site" value="sweetfox" id="site-sweetfox">
+                                <label class="radio-label" for="site-sweetfox">SweetFox</label>
+                            </span>
+                            <span class="source-option">
+                                <input type="radio" name="site" value="cinelite" id="site-cinelite">
+                                <label class="radio-label" for="site-cinelite">CineLite</label>
+                            </span>
+                            <span class="source-option">
+                                <input type="radio" name="site" value="cinejoy" id="site-cinejoy">
+                                <label class="radio-label" for="site-cinejoy">Cinejoy</label>
                             </span>
                             <span class="source-option">
                                 <input type="radio" name="site" value="both" id="site-both" checked>
@@ -171,6 +187,7 @@
                             <button class="shelf-tab active" type="button" role="tab" aria-selected="true" data-shelf="series">Series</button>
                             <button class="shelf-tab" type="button" role="tab" aria-selected="false" data-shelf="anime">Anime</button>
                             <button class="shelf-tab" type="button" role="tab" aria-selected="false" data-shelf="movies">Movies</button>
+                            <button class="shelf-tab" type="button" role="tab" aria-selected="false" data-shelf="german">German</button>
                         </div>
                         <div class="media-grid" id="shelf-grid" role="tabpanel"></div>
                     </section>

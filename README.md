@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](pyproject.toml)
 
-LankabelTV downloads and streams anime from aniworld.to. Series and movies come from serienstream.to (s.to) and MegaKino. It ships with a web interface, a command-line client and an interactive menu. Tracked series stay up to date automatically: the system checks for new episodes every hour and queues them for download.
+LankabelTV downloads and streams anime from aniworld.to. Series and movies come from serienstream.to (s.to), MegaKino, SweetFox, CineLite and Cinejoy. It ships with a web interface, a command-line client and an interactive menu. Tracked series stay up to date automatically: the system checks for new episodes every hour and queues them for download.
 
 ![LankabelTV web interface](readme_image.png)
 
@@ -13,8 +13,11 @@ LankabelTV downloads and streams anime from aniworld.to. Series and movies come 
 ## Features
 
 - Web interface for search, download management and settings, with optional user accounts and login.
-- Combined search across aniworld.to, serienstream.to and MegaKino.
-- Title details modal: click any card for backdrop, overview, cast, genres, rating, trailer and images, powered by TMDB (optional, configured via `TMDB_API_TOKEN` or `TMDB_API_KEY`).
+- Combined search across aniworld.to, serienstream.to, MegaKino, SweetFox, CineLite and Cinejoy.
+- Movie and series downloads from SweetFox, CineLite and Cinejoy in the best available quality. The resolvers use real browser sessions where needed (Turnstile) and pick the highest video track plus a matching audio track.
+- Cinejoy resolves direct HLS streams up to 4K/HDR when available; CineLite resolves its HLS sources through the Turnstile-protected embed player.
+- SweetFox quality transparency: provider badges show the expected quality class, and a per-episode "Check quality" action resolves the actual stream (resolution, dimensions, bitrate, HDR/HEVC) before downloading.
+- Title details modal: click any card for backdrop, overview, cast, genres, rating, trailer and images, powered by TMDB (optional for details, required for SweetFox search; configured via `TMDB_API_TOKEN` or `TMDB_API_KEY`).
 - Automatic tracking: tracked series are checked every hour, new episodes are queued for download.
 - Download queue with progress display, pause, cancel and retry.
 - Direct-link extraction for twelve video providers, with a generic yt-dlp fallback for unknown hosts.
@@ -52,12 +55,15 @@ docker compose -f docker-compose.vpn.yml up -d --build
 
 ### Python
 
-Requires Python 3.9 or newer. `ffmpeg` must be installed on the system, plus `mpv` for streaming.
+Requires Python 3.9 or newer. `ffmpeg` must be installed on the system, plus `mpv` for streaming. For SweetFox, CineLite and Cinejoy, also install the Playwright Chromium browser:
 
 ```bash
 pip install --upgrade "git+https://github.com/Ayyouboss0011/LankabelTV.git@main#egg=aniworld"
+python -m playwright install chromium
 aniworld
 ```
+
+On Linux without a desktop session, install `xvfb` so the headed browser fallback used by the SweetFox brand players and CineLite can start automatically. Without `xvfb`, CineLite is unavailable and SweetFox falls back to headless players (up to 1080p).
 
 Without arguments, the interactive menu starts.
 
@@ -78,8 +84,8 @@ Without further options the interface runs on port 5000 and binds to localhost o
 
 The interface includes:
 
-- A front page with recently added series, anime and movies, switchable via the Series, Anime and Movies tabs.
-- Combined search across all three catalogues.
+- A front page with recently added series, anime, movies and German-dubbed movies, switchable via the Series, Anime, Movies and German tabs.
+- Combined search across all catalogues, including StreamCloud (German-dubbed movies) and SweetFox with 4K availability badges.
 - Click a title card to open the details modal with images, cast and trailer (TMDB metadata), then continue with "Choose episodes" to download.
 - A download manager with real-time progress and queue control.
 - Trackers: add a series as "Track for new episodes" and the system checks hourly. Language and provider for automatic downloads are configurable.
@@ -88,6 +94,10 @@ The interface includes:
 ![LankabelTV title details modal](readme_details_modal.png)
 
 *The title details modal: backdrop, poster, rating, genres, synopsis, cast, trailer and images, fed by TMDB. "Choose episodes" opens the download dialog.*
+
+![LankabelTV German movie tab](readme_german_tab.png)
+
+*The "German" tab: the newest German-dubbed movies from StreamCloud. The videos are resolved through the devideosrc.co embed API and downloaded via Dropload or Supervideo (1080p) with VOE (720p) as fallback.*
 
 ## Command line
 
@@ -116,9 +126,11 @@ The most important commands:
 
 LankabelTV ships extractors for VOE, GXPlayer, Vidmoly, Filemoon, Vidoza, Streamtape, VidKing, SpeedFiles, LoadX, Doodstream, Strmup and Luluvdo. HDFilme is handled directly through yt-dlp. Which providers an episode offers is decided by the source site. For hosts without a dedicated extractor, the generic yt-dlp fallback applies, also when a dedicated extractor fails.
 
+SweetFox is integrated through `src/aniworld/sources/sweetfox/`; CineLite and Cinejoy live in `src/aniworld/sources/browser_sources.py`. Its catalogue is keyed by TMDB IDs; search and metadata therefore need TMDB credentials. The browser resolver tries the brand players (VidQueen, VidGold, VidMario) for titles/episodes listed in SweetFox's 4K manifest, then the best fallback embeds (VidRift, Vidora, VidLink, VidUp, Cinezo, VidCine, VidBolt, VsEmbed). The highest real video resolution and bitrate wins, not an advertised label. Video and audio are downloaded separately when needed and remuxed to MKV without re-encoding. Providers that switch to DRM are not supported.
+
 ## Development and tests
 
-The core lives in `src/aniworld/`: `models.py` (episodes and providers), `search.py` (site search), `web/` (Flask interface), `extractors/provider/` (provider extractors), plus `megakino/`, `aniskip/` and `anime4k/`.
+The core lives in `src/aniworld/`: `models.py` (episodes and providers), `search.py` (site search), `web/` (Flask interface), `extractors/provider/` (provider extractors), `sources/sweetfox/` (SweetFox client, browser resolver and downloader), `sources/browser_sources.py` (CineLite/Cinejoy), plus `megakino/`, `aniskip/` and `anime4k/`.
 
 Maintainers have two check scripts that run against the live sites and exit with code 0 when everything is healthy:
 
@@ -128,13 +140,18 @@ python test_aniworld_v5_fix.py
 
 # Provider health check: module structure plus live extraction
 python provider_health_check.py
+
+# SweetFox unit tests (offline) and live checks (TMDB + Playwright required)
+python -m unittest discover -s tests -p "test_*.py" -v
+python tests/test_sweetfox_live.py
+python tests/test_browser_sources_live.py
 ```
 
-The provider health check discovers current episode URLs dynamically, so no hardcoded test links go stale. With `--history FILE` it appends one JSON line per run for trend analysis.
+The provider health check discovers current episode URLs dynamically, so no hardcoded test links go stale. With `--history FILE` it appends one JSON line per run for trend analysis. Set `SWEETFOX_LIVE_DOWNLOAD=1` or `BROWSER_SOURCES_LIVE_DOWNLOAD=1` to also download and verify a short sample clip.
 
 ## Project
 
-LankabelTV is based on [AniWorld-Downloader](https://github.com/phoenixthrush/AniWorld-Downloader) by phoenixthrush. The web interface, tracking and the s.to and MegaKino integration come from this fork.
+LankabelTV is based on [AniWorld-Downloader](https://github.com/phoenixthrush/AniWorld-Downloader) by phoenixthrush. The web interface, tracking and the s.to, MegaKino, SweetFox, CineLite and Cinejoy integrations come from this fork.
 
 Report bugs and ideas as [issues](https://github.com/Ayyouboss0011/LankabelTV/issues).
 

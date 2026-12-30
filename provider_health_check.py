@@ -117,6 +117,37 @@ def static_checks():
 
         results[provider] = {"status": "OK", "detail": "module + extractor exported"}
 
+    try:
+        from aniworld.sources.sweetfox.client import SweetFoxClient  # noqa: F401
+        from aniworld.sources.sweetfox.players import PLAYERS
+        from aniworld.sources.sweetfox.resolver import resolve_best  # noqa: F401
+
+        results["SweetFox"] = {
+            "status": "OK",
+            "detail": f"{len(PLAYERS)} players, browser resolver importable",
+        }
+    except Exception as err:  # noqa: BLE001
+        results["SweetFox"] = {
+            "status": "FAIL",
+            "detail": f"{type(err).__name__}: {err}",
+        }
+
+    try:
+        from aniworld.sources.browser_sources import BROWSER_SOURCES, resolve_browser_source  # noqa: F401
+
+        for source in BROWSER_SOURCES.values():
+            results[source.label] = {
+                "status": "OK",
+                "detail": (
+                    f"browser source registered ({'headed' if source.headed else 'headless'})"
+                ),
+            }
+    except Exception as err:  # noqa: BLE001
+        results["BrowserSources"] = {
+            "status": "FAIL",
+            "detail": f"{type(err).__name__}: {err}",
+        }
+
     return results
 
 
@@ -258,6 +289,54 @@ def live_checks(max_episodes=2, timeout=CALL_TIMEOUT_S) -> Dict[str, Any]:
                     notes.append(f"MEGAKINO OK: {len(streams)} streams for {movies[0].get('name')}")
         except Exception as err:
             notes.append(f"MEGAKINO FAIL: {type(err).__name__}: {err}")
+
+        # StreamCloud bonus: German movie list + DeVideoSRC streams +
+        # Dropload extractor must produce an m3u8 direct link
+        try:
+            from aniworld.search import fetch_streamcloud_new_movies
+            from aniworld.streamcloud.streamcloud import StreamCloudClient
+            from aniworld.extractors.provider.dropload import (
+                get_direct_link_from_dropload,
+            )
+
+            movies, err = _call_with_timeout(
+                executor, lambda: fetch_streamcloud_new_movies(limit=1), timeout)
+            if err or not movies:
+                notes.append(f"STREAMCLOUD FAIL: movie list: {err or 'empty'}")
+            else:
+                streams, err = _call_with_timeout(
+                    executor,
+                    lambda: StreamCloudClient().get_streams(movies[0]["url"]),
+                    timeout,
+                )
+                if err or not streams:
+                    notes.append(
+                        f"STREAMCLOUD FAIL: streams for {movies[0].get('url')}: {err or 'empty'}")
+                else:
+                    dropload = next(
+                        (s for s in streams if s.get("provider") == "Dropload"), None)
+                    if dropload is None:
+                        notes.append(
+                            f"STREAMCLOUD WARN: no Dropload source for "
+                            f"{movies[0].get('name')} ({len(streams)} other streams)")
+                    else:
+                        direct, err = _call_with_timeout(
+                            executor,
+                            lambda: get_direct_link_from_dropload(
+                                embeded_dropload_link=dropload["url"]),
+                            timeout,
+                        )
+                        if err or not direct:
+                            notes.append(
+                                f"STREAMCLOUD FAIL: Dropload direct link: {err or 'empty'}")
+                        elif "master.m3u8" not in direct:
+                            notes.append("STREAMCLOUD FAIL: Dropload returned no m3u8")
+                        else:
+                            notes.append(
+                                f"STREAMCLOUD OK: {len(streams)} streams, "
+                                f"Dropload m3u8 for {movies[0].get('name')}")
+        except Exception as err:
+            notes.append(f"STREAMCLOUD FAIL: {type(err).__name__}: {err}")
     finally:
         executor.shutdown(wait=False)  # hung threads are killed via os._exit below
 

@@ -561,6 +561,50 @@ def fetch_megakino_new_movies(limit: int = 12) -> List[Dict]:
         return cache["items"][:limit]
 
 
+# Cache for StreamCloud's new-movies shelf (10 min TTL)
+_STREAMCLOUD_MOVIES_CACHE: Dict[str, Any] = {"ts": 0.0, "items": []}
+_STREAMCLOUD_MOVIES_TTL = 600
+
+
+def fetch_streamcloud_new_movies(limit: int = 12) -> List[Dict]:
+    """
+    Fetch the newest German-dubbed MOVIES from StreamCloud
+    (``/discover?sort=neu``).
+
+    Uses the StreamCloudClient (German-only catalogue, videos served via
+    the devideosrc.co embed API). Cached for 10 minutes; serves the stale
+    cache on failure.
+
+    Args:
+        limit: Maximum number of movies to return
+
+    Returns:
+        List of movie dicts (name/year/url/cover/description/media_type/genres/rating)
+    """
+    now = time.time()
+    cache = _STREAMCLOUD_MOVIES_CACHE
+    if cache["items"] and now - cache["ts"] < _STREAMCLOUD_MOVIES_TTL:
+        return cache["items"][:limit]
+
+    try:
+        from .streamcloud.streamcloud import StreamCloudClient
+
+        client = StreamCloudClient()
+        movies = [
+            r for r in client.get_recent(limit=30)
+            if r.get("media_type") == "movie"
+        ][:limit]
+
+        cache["ts"] = now
+        cache["items"] = movies
+        return movies
+
+    except Exception as err:
+        logging.error("Failed to fetch StreamCloud new movies: %s", err)
+        # Serve stale cache on failure instead of nothing
+        return cache["items"][:limit]
+
+
 def extract_anime_from_carousel(carousel_div):
     """
     Extract anime data from a carousel div section.

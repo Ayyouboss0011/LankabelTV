@@ -16,6 +16,24 @@ from ..models import Episode
 from .database import UserDatabase
 from .download_manager import get_download_manager
 from ..megakino.megakino import MegakinoClient
+from ..sources.browser_sources import (
+    BROWSER_SOURCES,
+    get_browser_source_episodes,
+    resolve_browser_source,
+    search_browser_source,
+)
+from ..sources.registry import is_external_source_url, parse_external_url
+from ..sources.sweetfox.client import (
+    SweetFoxClient,
+    is_sweetfox_url,
+    parse_sweetfox_url,
+)
+from ..sources.sweetfox.players import (
+    PLAYER_BY_KEY,
+    UI_PROVIDER_LABELS,
+    normalize_provider,
+)
+from ..sources.sweetfox.resolver import resolve_best, resolve_provider
 
 
 class WebApp:
@@ -553,11 +571,51 @@ class WebApp:
                             result["link"] = result.get("url", "")
                         return mega_results
 
+                    def get_sweetfox_results():
+                        """Search SweetFox through TMDB and normalise fields."""
+                        try:
+                            return SweetFoxClient().search(keyword)
+                        except Exception as e:
+                            logging.warning(f"Failed to fetch from SweetFox: {e}")
+                            return []
+
+                    def get_streamcloud_results():
+                        """Search StreamCloud (German movies) and normalise fields."""
+                        try:
+                            from ..streamcloud.streamcloud import StreamCloudClient
+
+                            client = StreamCloudClient()
+                            sc_results = client.search(keyword)
+                        except Exception as e:
+                            logging.warning(f"Failed to fetch from streamcloud: {e}")
+                            return []
+
+                        for result in sc_results:
+                            result["site"] = "streamcloud"
+                            result["base_url"] = ""
+                            result["stream_path"] = ""
+                            result["link"] = result.get("url", "")
+                        return sc_results
+
+                    def get_browser_results(source_key, limit=20):
+                        """Search a TMDB-keyed browser source."""
+                        try:
+                            return search_browser_source(
+                                source_key, keyword, limit=limit
+                            )
+                        except Exception as e:
+                            logging.warning(
+                                f"Failed to fetch from {source_key}: {e}"
+                            )
+                            return []
+
                     if site == "both":
                         # Search all sites and combine the results
                         aniworld_results = []
                         sto_results = []
                         mega_results = []
+                        sweetfox_results = []
+                        browser_results = []
 
                         try:
                             aniworld_results = search_anime(keyword=keyword, only_return=True, site="aniworld.to")
@@ -570,6 +628,12 @@ class WebApp:
                             logging.warning(f"Failed to fetch from s.to: {e}")
 
                         mega_results = get_megakino_results()
+                        sweetfox_results = get_sweetfox_results()
+                        streamcloud_results = get_streamcloud_results()
+                        for source_key in BROWSER_SOURCES:
+                            browser_results.extend(
+                                get_browser_results(source_key, limit=6)
+                            )
 
                         # Combine and deduplicate results
                         all_results = []
@@ -581,6 +645,25 @@ class WebApp:
                             if mega_url and mega_url not in seen_slugs:
                                 all_results.append(mega)
                                 seen_slugs.add(mega_url)
+
+                        # Add StreamCloud results (German-dubbed movies)
+                        for sc in streamcloud_results:
+                            sc_url = sc.get("link", "")
+                            if sc_url and sc_url not in seen_slugs:
+                                all_results.append(sc)
+                                seen_slugs.add(sc_url)
+
+                        for sweetfox in sweetfox_results:
+                            sweetfox_url = sweetfox.get("link", "")
+                            if sweetfox_url and sweetfox_url not in seen_slugs:
+                                all_results.append(sweetfox)
+                                seen_slugs.add(sweetfox_url)
+
+                        for browser_result in browser_results:
+                            browser_url = browser_result.get("link", "")
+                            if browser_url and browser_url not in seen_slugs:
+                                all_results.append(browser_result)
+                                seen_slugs.add(browser_url)
 
                         # Add aniworld results
                         for anime in aniworld_results:
@@ -628,6 +711,16 @@ class WebApp:
                             results = [r for r in results if r.get("media_type") == "movie"]
                         return results
 
+                    elif site == "streamcloud":
+                        # StreamCloud search (German-dubbed movies)
+                        return get_streamcloud_results()
+
+                    elif site == "sweetfox":
+                        return get_sweetfox_results()
+
+                    elif site in BROWSER_SOURCES:
+                        return get_browser_results(site)
+
                     else:
                         # Single site search - aniworld.to (default)
                         try:
@@ -653,7 +746,9 @@ class WebApp:
                     anime_base_url = anime.get("base_url", config.ANIWORLD_TO)
                     anime_stream_path = anime.get("stream_path", "anime/stream")
 
-                    if link and not link.startswith("http"):
+                    if is_external_source_url(link):
+                        full_url = link
+                    elif link and not link.startswith("http"):
                         # If it's just a slug, construct the full URL using the anime's specific site info
                         if anime_site == "s.to":
                             # s.to search results might return slugs like 'serie/stream/x' or 'serie/x'
@@ -695,6 +790,9 @@ class WebApp:
                         "rating": anime.get("vote_average") or anime.get("rating"),
                         "release_date": anime.get("release_date") or anime.get("year"),
                         "media_type": anime.get("media_type", "series"),
+                        "is_uhd": anime.get("is_uhd", False),
+                        "flag": anime.get("flag", ""),
+                        "tmdb_id": anime.get("tmdb_id"),
                     }
 
                     processed_results.append(processed_anime)
@@ -728,6 +826,45 @@ class WebApp:
 
                 episode_url = data["episode_url"]
 
+                if is_sweetfox_url(episode_url):
+                    ref = parse_sweetfox_url(episode_url)
+                    if not ref:
+                        return jsonify(
+                            {"success": False, "error": "Invalid SweetFox URL"}
+                        ), 400
+                    client = SweetFoxClient()
+                    return jsonify({
+                        "success": True,
+                        "providers": list(UI_PROVIDER_LABELS),
+                        "languages": ["Original"],
+                        "provider_data": {},
+                        "language_codes": ["original"],
+                        "quality_hints": client.quality_hints(
+                            ref.media_type,
+                            ref.tmdb_id,
+                            ref.season,
+                            ref.episode,
+                        ),
+                        "is_uhd": client.is_uhd(
+                            ref.media_type,
+                            ref.tmdb_id,
+                            ref.season,
+                            ref.episode,
+                        ),
+                    })
+
+                external_parsed = parse_external_url(episode_url)
+                if external_parsed and external_parsed[0] in BROWSER_SOURCES:
+                    return jsonify({
+                        "success": True,
+                        "providers": ["Auto"],
+                        "languages": ["Original"],
+                        "provider_data": {},
+                        "language_codes": ["original"],
+                        "quality_hints": {"Auto": "best"},
+                        "is_uhd": False,
+                    })
+
                 # MegaKino episodes already carry provider/language info
                 if str(episode_url).startswith("megakino:"):
                     try:
@@ -752,6 +889,29 @@ class WebApp:
                         })
                     except Exception as e:
                         logging.error(f"Failed to fetch MegaKino providers: {e}")
+                        return jsonify(
+                            {"success": False, "error": f"Failed to fetch providers: {str(e)}"}
+                        ), 500
+
+                # StreamCloud movie episodes resolve via the DeVideoSRC API
+                if str(episode_url).startswith("streamcloud:"):
+                    try:
+                        from ..streamcloud.streamcloud import StreamCloudClient
+
+                        page_url = episode_url.split(":", 2)[2]
+                        details = StreamCloudClient().get_movie(page_url)
+                        providers = list(dict.fromkeys(
+                            s["provider"] for s in (details or {}).get("streams", [])
+                        ))
+                        return jsonify({
+                            "success": True,
+                            "providers": providers or ["Dropload"],
+                            "languages": ["German Dub"],
+                            "provider_data": {},
+                            "language_codes": ["de"],
+                        })
+                    except Exception as e:
+                        logging.error(f"Failed to fetch StreamCloud providers: {e}")
                         return jsonify(
                             {"success": False, "error": f"Failed to fetch providers: {str(e)}"}
                         ), 500
@@ -781,6 +941,98 @@ class WebApp:
                 logging.error(f"Provider fetch error: {err}")
                 return jsonify(
                     {"success": False, "error": f"Failed to fetch providers: {str(err)}"}
+                ), 500
+
+        @self.app.route("/api/episode/quality", methods=["POST"])
+        @self._require_api_auth
+        def api_episode_quality():
+            """Resolve the actual quality of an external source stream."""
+            try:
+                from flask import request
+
+                data = request.get_json() or {}
+                episode_url = data.get("episode_url")
+                provider_value = data.get("provider") or "Auto"
+                if not episode_url:
+                    return jsonify(
+                        {"success": False, "error": "Episode URL required"}
+                    ), 400
+                parsed = parse_external_url(episode_url)
+                if not parsed:
+                    return jsonify(
+                        {"success": False, "error": "Invalid external episode URL"}
+                    ), 400
+                source_key, ref = parsed
+
+                provider_key = normalize_provider(provider_value)
+                if source_key == "sweetfox":
+                    if provider_key is not None and provider_key not in PLAYER_BY_KEY:
+                        return jsonify(
+                            {
+                                "success": False,
+                                "error": f"Unknown provider: {provider_value}",
+                            }
+                        ), 400
+
+                started = time.time()
+                try:
+                    if source_key == "sweetfox":
+                        if provider_key is None:
+                            stream = resolve_best(ref)
+                        else:
+                            stream = resolve_provider(
+                                ref, PLAYER_BY_KEY[provider_key]
+                            )
+                    else:
+                        stream = resolve_browser_source(source_key, ref)
+                except Exception as exc:
+                    logging.warning(
+                        "Quality probe failed for %s (%s): %s",
+                        episode_url,
+                        provider_value,
+                        exc,
+                    )
+                    return jsonify(
+                        {
+                            "success": False,
+                            "provider": provider_value,
+                            "error": str(exc),
+                            "elapsed": round(time.time() - started, 1),
+                        }
+                    )
+
+                elapsed = round(time.time() - started, 1)
+                if not stream:
+                    return jsonify(
+                        {
+                            "success": False,
+                            "provider": provider_value,
+                            "error": f"No playable stream found for {provider_value}",
+                            "elapsed": elapsed,
+                        }
+                    )
+                return jsonify(
+                    {
+                        "success": True,
+                        "provider": stream.provider,
+                        "provider_key": stream.provider_key,
+                        "quality": stream.quality_label,
+                        "width": stream.width,
+                        "height": stream.height,
+                        "bandwidth_mbps": round(
+                            float(stream.bandwidth or 0) / 1_000_000, 1
+                        ),
+                        "hdr": stream.hdr,
+                        "hevc": stream.hevc,
+                        "media_type": stream.media_type,
+                        "text": stream.quality_text,
+                        "elapsed": elapsed,
+                    }
+                )
+            except Exception as err:
+                logging.error("Episode quality endpoint error: %s", err)
+                return jsonify(
+                    {"success": False, "error": f"Quality check failed: {err}"}
                 ), 500
 
         @self.app.route("/api/download", methods=["POST"])
@@ -831,22 +1083,35 @@ class WebApp:
                 from ..entry import _group_episodes_by_series
 
                 try:
-                    # MegaKino URLs are handled directly by the download manager
-                    regular_urls = [
-                        url for url in episode_urls
-                        if not str(url).startswith("megakino:")
-                    ]
+                    # External source URLs are handled directly by the download manager
                     megakino_urls = [
                         url for url in episode_urls
                         if str(url).startswith("megakino:")
+                    ]
+                    streamcloud_urls = [
+                        url for url in episode_urls
+                        if str(url).startswith("streamcloud:")
+                    ]
+                    external_urls = [
+                        url for url in episode_urls
+                        if is_external_source_url(url)
+                    ]
+                    regular_urls = [
+                        url for url in episode_urls
+                        if not str(url).startswith("megakino:")
+                        and not str(url).startswith("streamcloud:")
+                        and not is_external_source_url(url)
                     ]
 
                     anime_list = (
                         _group_episodes_by_series(regular_urls) if regular_urls else []
                     )
-                    total_episodes = sum(
-                        len(anime.episode_list) for anime in anime_list
-                    ) + len(megakino_urls)
+                    total_episodes = (
+                        sum(len(anime.episode_list) for anime in anime_list)
+                        + len(megakino_urls)
+                        + len(streamcloud_urls)
+                        + len(external_urls)
+                    )
                 except Exception as e:
                     logging.error(f"Failed to process episode URLs: {e}")
                     return jsonify(
@@ -1228,6 +1493,40 @@ class WebApp:
                     from ..entry import _detect_site_from_url
                     from .. import config
                     from ..megakino.megakino import MegakinoClient, is_megakino_url
+                    from ..streamcloud.streamcloud import (
+                        StreamCloudClient,
+                        is_streamcloud_url,
+                    )
+
+                    if is_sweetfox_url(series_url):
+                        ref = parse_sweetfox_url(series_url)
+                        if not ref:
+                            return {}, [], "sweetfox-invalid"
+                        try:
+                            episodes_by_season, slug = SweetFoxClient().get_episodes(
+                                ref.media_type, ref.tmdb_id, fallback_title=title
+                            )
+                        except Exception as e:
+                            logging.error(f"SweetFox episodes failed: {e}")
+                            return {}, [], "sweetfox-not-found"
+                        return episodes_by_season, [], slug
+
+                    parsed_external = parse_external_url(series_url)
+                    if parsed_external and parsed_external[0] in BROWSER_SOURCES:
+                        source_key, ref = parsed_external
+                        try:
+                            episodes_by_season, slug = get_browser_source_episodes(
+                                source_key,
+                                ref.media_type,
+                                ref.tmdb_id,
+                                fallback_title=title,
+                            )
+                        except Exception as e:
+                            logging.error(
+                                f"{source_key} episodes failed: {e}"
+                            )
+                            return {}, [], f"{source_key}-not-found"
+                        return episodes_by_season, [], slug
 
                     # Handle MegaKino content (movies + series)
                     if is_megakino_url(series_url):
@@ -1288,6 +1587,43 @@ class WebApp:
                             return episodes_by_season, [], f"megakino-{slug}"
 
                         return {}, [], "megakino-not-found"
+
+                    # Handle StreamCloud content (German-dubbed movies)
+                    if is_streamcloud_url(series_url):
+                        page_url = series_url
+                        if page_url.startswith("streamcloud:"):
+                            page_url = page_url.split(":", 2)[2]
+                        page_url = page_url.split("::")[0]
+
+                        slug = page_url.rstrip("/").split("/")[-1] or "movie"
+                        language_name = "German Dub"
+
+                        try:
+                            client = StreamCloudClient()
+                            details = client.get_movie(page_url)
+                        except Exception as e:
+                            logging.error(f"StreamCloud details failed: {e}")
+                            details = None
+
+                        if details:
+                            resolved_url = details.get("url") or page_url
+                            providers = list(dict.fromkeys(
+                                s["provider"] for s in details.get("streams", [])
+                            ))
+                            episodes_by_season = {
+                                0: [{
+                                    "season": 0,
+                                    "episode": 1,
+                                    "title": details.get("title") or (title or "Movie"),
+                                    "url": f"streamcloud:movie:{resolved_url}",
+                                    "languages": [language_name],
+                                    "language_codes": ["de"],
+                                    "providers": providers or ["Dropload"],
+                                }]
+                            }
+                            return episodes_by_season, [], f"streamcloud-{slug}"
+
+                        return {}, [], "streamcloud-not-found"
 
                     # Extract slug and site using existing functions
                     _site = _detect_site_from_url(series_url)
@@ -1439,12 +1775,14 @@ class WebApp:
                     fetch_popular_and_new_anime,
                     fetch_sto_new_episodes,
                     fetch_megakino_new_movies,
+                    fetch_streamcloud_new_movies,
                 )
 
                 anime_data = fetch_popular_and_new_anime()
 
                 # Front page shelves: new series first (serienstream.to feed),
-                # then new anime (aniworld.to), then recent movies (MegaKino).
+                # then new anime (aniworld.to), then recent movies (MegaKino),
+                # then newest German-dubbed movies (StreamCloud).
                 def _safe_shelf(fn, default):
                     try:
                         return fn()
@@ -1455,6 +1793,7 @@ class WebApp:
                 series = _safe_shelf(lambda: fetch_sto_new_episodes(limit=12), [])
                 anime = _safe_shelf(lambda: (anime_data.get("new") or [])[:8], [])
                 movies = _safe_shelf(lambda: fetch_megakino_new_movies(limit=12), [])
+                german = _safe_shelf(lambda: fetch_streamcloud_new_movies(limit=12), [])
 
                 return jsonify(
                     {
@@ -1462,6 +1801,7 @@ class WebApp:
                         "series": series,
                         "anime": anime,
                         "movies": movies,
+                        "german": german,
                     }
                 )
             except Exception as e:
@@ -1549,6 +1889,14 @@ class WebApp:
 
                 if not anime_title or not series_url:
                     return jsonify({"success": False, "error": "Missing required fields"}), 400
+
+                if is_external_source_url(series_url):
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": "Series tracking is not supported for this source yet",
+                        }
+                    ), 400
 
                 user_id = None
                 if self.auth_enabled and self.db:

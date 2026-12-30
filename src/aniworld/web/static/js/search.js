@@ -75,6 +75,10 @@ export const Search = {
             (this.homeData.anime || []).slice(0, 12).forEach(anime => {
                 grid.appendChild(this.createHomeAnimeCard(anime));
             });
+        } else if (this.currentShelf === 'german') {
+            (this.homeData.german || []).slice(0, 12).forEach(movie => {
+                grid.appendChild(this.createMovieCard(movie, 'streamcloud'));
+            });
         } else {
             (this.homeData.movies || []).slice(0, 12).forEach(movie => {
                 grid.appendChild(this.createMovieCard(movie));
@@ -174,6 +178,7 @@ export const Search = {
             if (!coverUrl.startsWith('http')) {
                 const baseUrl = anime.base_url
                     || (anime.site === 's.to' ? 'https://serienstream.to'
+                        : ['sweetfox', 'cinelite', 'cinejoy'].includes(anime.site) ? ''
                         : anime.site === 'megakino' ? 'https://megakino23.com'
                         : 'https://aniworld.to');
                 if (coverUrl.startsWith('//')) coverUrl = 'https:' + coverUrl;
@@ -186,7 +191,11 @@ export const Search = {
         const isMovie = anime.media_type === 'movie';
         const sourceLabel = anime.site === 's.to'
             ? 'S.to'
-            : anime.site === 'megakino' ? 'MegaKino' : 'AniWorld';
+            : anime.site === 'megakino' ? 'MegaKino'
+            : anime.site === 'streamcloud' ? 'StreamCloud'
+            : anime.site === 'sweetfox' ? 'SweetFox'
+            : anime.site === 'cinelite' ? 'CineLite'
+            : anime.site === 'cinejoy' ? 'Cinejoy' : 'AniWorld';
         const typeLabel = isMovie ? 'Movie' : 'Series';
 
         card.innerHTML = `
@@ -198,6 +207,7 @@ export const Search = {
             <div class="anime-card-content">
                 <div class="anime-card-meta">
                     <span class="site-badge ${escapeHtml(anime.site || 'aniworld.to').replace('.', '-')}">${sourceLabel}</span>
+                    ${anime.is_uhd ? `<span class="uhd-badge" title="4K available">4K</span>` : ''}
                     ${anime.release_date ? `<span class="release-date">${escapeHtml(anime.release_date)}</span>` : ''}
                     ${anime.rating ? `<span class="card-rating" title="Rating"><i class="fas fa-star" aria-hidden="true"></i> ${parseFloat(anime.rating).toFixed(1)}</span>` : ''}
                 </div>
@@ -404,7 +414,7 @@ export const Search = {
         return card;
     },
 
-    createMovieCard(movie) {
+    createMovieCard(movie, site = 'megakino') {
         const card = document.createElement('a');
         card.className = 'home-anime-card movie-card';
         const fullTitle = String(movie.name || movie.title || '');
@@ -438,9 +448,9 @@ export const Search = {
                 media_type: 'movie',
                 year: year || null,
                 cover: coverUrl,
-                rating: null,
-                description: '',
-                site: 'megakino'
+                rating: movie.rating || null,
+                description: movie.description || '',
+                site: site
             });
         });
         return card;

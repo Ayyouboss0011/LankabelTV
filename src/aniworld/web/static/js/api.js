@@ -54,6 +54,15 @@ const API = {
         return await res.json();
     },
 
+    async getEpisodeQuality(episode_url, provider) {
+        const res = await fetch('/api/episode/quality', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ episode_url, provider })
+        });
+        return await res.json();
+    },
+
     async startDownload(downloadData) {
         const res = await fetch('/api/download', {
             method: 'POST',

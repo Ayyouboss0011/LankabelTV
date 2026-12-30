@@ -18,6 +18,10 @@ export const Download = {
         languagePreferences: { aniworld: [], sto: [] },
         providerPreferences: { aniworld: [], sto: [] },
         availableProviders: [],
+        episodeQualityCache: {},
+        episodeQualityLoading: {},
+        episodeQualitySeq: {},
+        episodeQualityTimers: {},
         currentSessionId: 0,
         lastFocused: null
     },
@@ -123,6 +127,8 @@ export const Download = {
         const site = this.state.currentDownloadData?.site;
         if (site === 's.to') return this.state.languagePreferences.sto || [];
         if (site === 'megakino') return ['German Dub'];
+        if (site === 'streamcloud') return ['German Dub'];
+        if (['sweetfox', 'cinejoy', 'cinelite'].includes(site)) return ['Original'];
         return this.state.languagePreferences.aniworld || [];
     },
 
@@ -130,6 +136,9 @@ export const Download = {
         const site = this.state.currentDownloadData?.site;
         if (site === 's.to') return this.state.providerPreferences.sto || [];
         if (site === 'megakino') return ['VOE', 'GXPlayer'];
+        if (site === 'streamcloud') return ['Dropload', 'Supervideo', 'VOE', 'Doodstream'];
+        if (site === 'cinejoy' || site === 'cinelite') return ['Auto'];
+        if (site === 'sweetfox') return ['Auto', 'VidQueen', 'VidGold', 'VidMario', 'VidRift', 'Vidora', 'VidLink', 'VidUp', 'Cinezo', 'VidCine', 'VidBolt', 'VsEmbed'];
         return this.state.providerPreferences.aniworld || [];
     },
 
@@ -152,6 +161,14 @@ export const Download = {
             detectedSite = 's.to';
         } else if (episodeUrl.startsWith('megakino:') || episodeUrl.includes('megakino')) {
             detectedSite = 'megakino';
+        } else if (episodeUrl.startsWith('streamcloud:') || episodeUrl.includes('streamcloud.ws') || episodeUrl.includes('streamcloud.date')) {
+            detectedSite = 'streamcloud';
+        } else if (episodeUrl.startsWith('sweetfox:') || episodeUrl.includes('sweetfox.st')) {
+            detectedSite = 'sweetfox';
+        } else if (episodeUrl.startsWith('cinejoy:') || episodeUrl.includes('cinejoy.pk')) {
+            detectedSite = 'cinejoy';
+        } else if (episodeUrl.startsWith('cinelite:') || episodeUrl.includes('cinelite.st')) {
+            detectedSite = 'cinelite';
         }
         
         this.state.currentDownloadData = { anime: animeTitle, episode: episodeTitle, url: episodeUrl, site: detectedSite };
@@ -164,6 +181,9 @@ export const Download = {
 
         if (this.elements.episodeTreeLoading) this.elements.episodeTreeLoading.style.display = 'flex';
         if (this.elements.episodeTree) this.elements.episodeTree.style.display = 'none';
+        this.state.episodeQualityLoading = {};
+        Object.values(this.state.episodeQualityTimers || {}).forEach(clearTimeout);
+        this.state.episodeQualityTimers = {};
         if (this.elements.selectionHint) this.elements.selectionHint.textContent = 'Select at least one episode.';
         this.updateSelectedCount();
 
@@ -215,6 +235,9 @@ export const Download = {
         this.state.availableMovies = [];
         this.state.episodeLanguageSelections = {};
         this.state.episodeProviderSelections = {};
+        this.state.episodeQualityLoading = {};
+        Object.values(this.state.episodeQualityTimers || {}).forEach(clearTimeout);
+        this.state.episodeQualityTimers = {};
         if (this.elements.trackCheckbox) this.elements.trackCheckbox.checked = false;
         if (this.elements.trackerLanguageSelection) this.elements.trackerLanguageSelection.style.display = 'none';
         if (this.elements.trackerLastSeenPreview) this.elements.trackerLastSeenPreview.style.display = 'none';
@@ -264,12 +287,14 @@ export const Download = {
                             let provBadgesContainer = providerWrapper.querySelector('.episode-provider-badges') || document.createElement('div');
                             provBadgesContainer.className = 'episode-provider-badges';
                             if (!providerWrapper.querySelector('.episode-provider-badges')) providerWrapper.appendChild(provBadgesContainer);
-                            this.createProviderBadges(provBadgesContainer, data.providers, ep.url);
+                            this.createProviderBadges(provBadgesContainer, data.providers, ep.url, data.quality_hints || {});
                         }
                         const epInCache = this.state.availableEpisodes[ep.season]?.find(e => e.episode === ep.episode);
                         if (epInCache) {
                             epInCache.languages = data.languages;
                             epInCache.providers = data.providers;
+                            if (data.quality_hints) epInCache.quality_hints = data.quality_hints;
+                            if (typeof data.is_uhd === 'boolean') epInCache.is_uhd = data.is_uhd;
                         }
                         this.updateSeasonLanguageBadges(ep.season);
                         this.updateSeasonProviderBadges(ep.season);
@@ -399,7 +424,16 @@ export const Download = {
         });
     },
 
-    createProviderBadges(container, providers, episodeUrl) {
+    shortProviderLabel(prov) {
+        return prov
+            .replace('streamtape', 'ST')
+            .replace('filemoon', 'FM')
+            .replace('vidmoly', 'VM')
+            .replace('vidoza', 'VZ')
+            .replace(/GXPlayer/i, 'GX');
+    },
+
+    createProviderBadges(container, providers, episodeUrl, qualityHints = {}) {
         container.innerHTML = '';
         if (!providers || providers.length === 0) {
             return;
@@ -431,20 +465,94 @@ export const Download = {
             const badge = document.createElement('button');
             badge.type = 'button';
             badge.className = 'provider-badge' + (prov === selectedProv ? ' active' : '');
-            badge.textContent = prov.replace('streamtape', 'ST').replace('filemoon', 'FM').replace('vidmoly', 'VM').replace('vidoza', 'VZ').replace(/GXPlayer/i, 'GX');
-            badge.title = prov;
+            badge.dataset.provider = prov;
+            const hint = qualityHints && qualityHints[prov] ? String(qualityHints[prov]) : '';
+            badge.innerHTML = `<span class="provider-name">${escapeHtml(this.shortProviderLabel(prov))}</span>${hint ? ` <span class="provider-hint">${escapeHtml(hint)}</span>` : ''}`;
+            badge.title = hint ? `${prov} – expected: ${hint}` : prov;
             badge.setAttribute('aria-pressed', String(prov === selectedProv));
             badge.addEventListener('click', (e) => {
                 e.stopPropagation();
                 this.state.episodeProviderSelections[episodeUrl] = prov;
                 container.querySelectorAll('.provider-badge').forEach(b => {
-                    b.classList.remove('active');
-                    b.setAttribute('aria-pressed', 'false');
+                    const active = b.dataset.provider === prov;
+                    b.classList.toggle('active', active);
+                    b.setAttribute('aria-pressed', String(active));
                 });
-                badge.classList.add('active');
-                badge.setAttribute('aria-pressed', 'true');
+                this.scheduleQualityCheck(episodeUrl, prov);
             });
             container.appendChild(badge);
+        });
+    },
+
+    scheduleQualityCheck(episodeUrl, provider) {
+        if (!['sweetfox', 'cinejoy', 'cinelite'].includes(this.state.currentDownloadData?.site)) return;
+        clearTimeout(this.state.episodeQualityTimers[episodeUrl]);
+        this.state.episodeQualityTimers[episodeUrl] = setTimeout(() => {
+            this.loadEpisodeQuality(episodeUrl, provider);
+        }, 250);
+    },
+
+    async loadEpisodeQuality(episodeUrl, provider) {
+        const requestedProvider = provider || this.state.episodeProviderSelections[episodeUrl] || 'Auto';
+        const cacheKey = `${episodeUrl}||${requestedProvider}`;
+        const cached = this.state.episodeQualityCache[cacheKey];
+        if (cached) {
+            this.renderEpisodeQuality(episodeUrl, requestedProvider, cached, false);
+            return;
+        }
+        if (this.state.episodeQualityLoading[episodeUrl] === requestedProvider) return;
+
+        const sessionId = this.state.currentSessionId;
+        const seq = (this.state.episodeQualitySeq[episodeUrl] || 0) + 1;
+        this.state.episodeQualitySeq[episodeUrl] = seq;
+        this.state.episodeQualityLoading[episodeUrl] = requestedProvider;
+        this.renderEpisodeQuality(episodeUrl, requestedProvider, null, true);
+
+        let data;
+        try {
+            data = await API.getEpisodeQuality(episodeUrl, requestedProvider);
+        } catch (err) {
+            console.error('Quality check failed:', err);
+            data = { success: false, error: 'Quality check failed' };
+        }
+        if (this.state.currentSessionId !== sessionId || this.state.episodeQualitySeq[episodeUrl] !== seq) return;
+        this.state.episodeQualityLoading[episodeUrl] = null;
+        this.state.episodeQualityCache[cacheKey] = data;
+        if (data && data.success && data.provider) {
+            this.state.episodeQualityCache[`${episodeUrl}||${data.provider}`] = data;
+        }
+        this.renderEpisodeQuality(episodeUrl, requestedProvider, data, false);
+    },
+
+    formatEpisodeQuality(requestedProvider, data) {
+        if (!data || !data.success) {
+            return `${requestedProvider}: ${data?.error || 'No playable stream found'}`;
+        }
+        const labels = [];
+        if (data.quality) labels.push(data.quality);
+        if (data.width && data.height) labels.push(`${data.width}×${data.height}`);
+        if (data.bandwidth_mbps) labels.push(`${data.bandwidth_mbps} Mbps`);
+        if (data.hdr) labels.push('HDR');
+        if (data.hevc) labels.push('HEVC');
+        const streamProvider = data.provider || requestedProvider;
+        const prefix = requestedProvider === 'Auto' ? `Best (${streamProvider})` : streamProvider;
+        return `${prefix}: ${labels.join(' · ')}`;
+    },
+
+    renderEpisodeQuality(episodeUrl, requestedProvider, data, loading = false) {
+        const lines = Array.from(document.querySelectorAll('.episode-quality-line'))
+            .filter(line => line.dataset.episodeUrl === episodeUrl);
+        lines.forEach(line => {
+            const result = line.querySelector('.quality-result');
+            if (!result) return;
+            line.classList.toggle('is-loading', Boolean(loading));
+            line.classList.toggle('is-ok', Boolean(!loading && data?.success));
+            line.classList.toggle('is-error', Boolean(!loading && data && !data.success));
+            if (loading) {
+                result.textContent = `Checking ${requestedProvider} quality…`;
+            } else {
+                result.textContent = this.formatEpisodeQuality(requestedProvider, data || { success: false });
+            }
         });
     },
 
@@ -484,9 +592,23 @@ export const Download = {
 
         // Tracking only makes sense for series, not for single movies
         const onlyMovies = seasons.length === 1 && seasons[0] === '0';
+        const currentSite = this.state.currentDownloadData?.site;
+        const isSweetFox = currentSite === 'sweetfox';
+        const supportsExternalQuality = ['sweetfox', 'cinejoy', 'cinelite'].includes(currentSite);
         const trackerOption = this.elements.downloadModal?.querySelector('.tracker-option');
-        if (trackerOption) trackerOption.style.display = onlyMovies ? 'none' : '';
-        if (onlyMovies && this.elements.trackCheckbox) this.elements.trackCheckbox.checked = false;
+        if (trackerOption) trackerOption.style.display = (onlyMovies || supportsExternalQuality) ? 'none' : '';
+        if ((onlyMovies || supportsExternalQuality) && this.elements.trackCheckbox) this.elements.trackCheckbox.checked = false;
+
+        if (isSweetFox) {
+            const allEps = Object.values(this.state.availableEpisodes).flat();
+            const hasUhd = allEps.some(ep => ep.is_uhd);
+            const note = document.createElement('div');
+            note.className = 'sweetfox-quality-note';
+            note.innerHTML = hasUhd
+                ? '<strong>4K listed:</strong> SweetFox lists 4K for some entries below. Use <em>Check quality</em> for the exact stream; 4K-capable players are tried first.'
+                : '<strong>HD only:</strong> SweetFox does not list this title as 4K. The 4K tag on SweetFox\'s player is a player capability badge, not a 4K stream for this title.';
+            this.elements.episodeTree.appendChild(note);
+        }
 
         // Add Season Navigation if more than 3 seasons
         if (seasons.length > 2) {
@@ -570,11 +692,24 @@ export const Download = {
                         <div class="episode-provider-wrapper" data-episode-url="${episode.url}">
                             <div class="episode-provider-badges"></div>
                         </div>
+                        ${supportsExternalQuality ? `
+                        <div class="episode-quality-line" data-episode-url="${escapeHtml(episode.url)}">
+                            <button type="button" class="quality-check-btn">Check quality</button>
+                            <span class="quality-result">Not checked</span>
+                        </div>` : ''}
                     </div>
                 `;
                 epItem.querySelector('.episode-checkbox').addEventListener('change', (e) => this.toggleEpisode(episode, e.target.checked));
                 this.createLanguageBadges(epItem.querySelector('.episode-lang-badges'), episode.languages, episode.url);
-                this.createProviderBadges(epItem.querySelector('.episode-provider-badges'), episode.providers, episode.url);
+                this.createProviderBadges(epItem.querySelector('.episode-provider-badges'), episode.providers, episode.url, episode.quality_hints || {});
+                const qualityBtn = epItem.querySelector('.quality-check-btn');
+                if (qualityBtn) {
+                    qualityBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const prov = this.state.episodeProviderSelections[episode.url] || 'Auto';
+                        this.loadEpisodeQuality(episode.url, prov);
+                    });
+                }
                 epContainer.appendChild(epItem);
                 if (!episode.languages || episode.languages.length === 0) episodesToVerify.push(episode);
             });
@@ -582,6 +717,16 @@ export const Download = {
             this.updateSeasonLanguageBadges(seasonNum);
             this.updateSeasonProviderBadges(seasonNum);
         });
+        if (supportsExternalQuality) {
+            const seasonNums = seasons.map(Number).sort((a, b) => a - b);
+            const probeSeason = seasonNums.find(n => n > 0);
+            const chosenSeason = probeSeason !== undefined ? probeSeason : seasonNums[0];
+            const probeEp = chosenSeason !== undefined ? (this.state.availableEpisodes[chosenSeason] || [])[0] : null;
+            if (probeEp) {
+                const prov = this.state.episodeProviderSelections[probeEp.url] || 'Auto';
+                setTimeout(() => this.loadEpisodeQuality(probeEp.url, prov), 50);
+            }
+        }
         this.updateSelectedCount();
         if (episodesToVerify.length > 0) {
             if (this.elements.episodeVerification) this.elements.episodeVerification.hidden = false;
@@ -655,12 +800,15 @@ export const Download = {
             return indexA - indexB;
         });
 
+        const seasonHints = (season.find(ep => ep.quality_hints) || {}).quality_hints || {};
         badgesContainer.innerHTML = '';
         sortedProvs.forEach(prov => {
             const badge = document.createElement('button');
             badge.type = 'button';
             badge.className = 'season-provider-badge';
-            badge.textContent = prov.replace('streamtape', 'ST').replace('filemoon', 'FM').replace('vidmoly', 'VM').replace('vidoza', 'VZ').replace(/GXPlayer/i, 'GX');
+            badge.dataset.provider = prov;
+            const hint = seasonHints[prov] ? String(seasonHints[prov]) : '';
+            badge.innerHTML = `<span class="provider-name">${escapeHtml(this.shortProviderLabel(prov))}</span>${hint ? ` <span class="provider-hint">${escapeHtml(hint)}</span>` : ''}`;
             badge.title = `Select ${prov} for all episodes in Season ${seasonNum}`;
             badge.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -669,8 +817,9 @@ export const Download = {
                         this.state.episodeProviderSelections[ep.url] = prov;
                         const epProvWrapper = document.querySelector(`.episode-provider-wrapper[data-episode-url="${ep.url}"]`);
                         epProvWrapper?.querySelectorAll('.provider-badge').forEach(b => {
-                            b.classList.toggle('active', b.title === prov);
-                            b.setAttribute('aria-pressed', String(b.title === prov));
+                            const active = b.dataset.provider === prov;
+                            b.classList.toggle('active', active);
+                            b.setAttribute('aria-pressed', String(active));
                         });
                     }
                 });

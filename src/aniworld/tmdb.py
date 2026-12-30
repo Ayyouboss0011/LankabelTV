@@ -81,6 +81,43 @@ def _tmdb_get(path, params=None):
         return None
 
 
+def is_configured():
+    """Return True when TMDB credentials are available."""
+    return bool(config.TMDB_API_TOKEN or config.TMDB_API_KEY)
+
+
+def search_multi(query, limit=20):
+    """Run a TMDB multi search and return raw result rows."""
+    data = _tmdb_get(
+        "/search/multi",
+        {
+            "query": query,
+            "language": config.TMDB_LANGUAGE,
+            "include_adult": "false",
+        },
+    )
+    if not data:
+        return []
+    return (data.get("results") or [])[:limit]
+
+
+def get_media_detail(media_type, tmdb_id, append_to_response="external_ids"):
+    """Fetch TMDB details for a movie or TV title."""
+    kind = "tv" if media_type in ("tv", "series") else "movie"
+    params = {"language": config.TMDB_LANGUAGE}
+    if append_to_response:
+        params["append_to_response"] = append_to_response
+    return _tmdb_get(f"/{kind}/{tmdb_id}", params)
+
+
+def get_season_detail(tv_id, season_number):
+    """Fetch TMDB season details including episodes."""
+    return _tmdb_get(
+        f"/tv/{tv_id}/season/{season_number}",
+        {"language": config.TMDB_LANGUAGE},
+    )
+
+
 def _image(path, size):
     if not path:
         return None

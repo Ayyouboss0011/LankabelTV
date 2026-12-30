@@ -10,3 +10,4 @@ flask
 dnspython
 curl_cffi
 cryptography
+playwright>=1.50

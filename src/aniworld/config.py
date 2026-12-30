@@ -34,6 +34,17 @@ MEGAKINO_FALLBACK_DOMAINS = [
     if d.strip()
 ]
 
+SWEETFOX_BASE_URL = os.getenv("SWEETFOX_BASE_URL", "https://sweetfox.st").rstrip("/")
+SWEETFOX_UHD_URL = f"{SWEETFOX_BASE_URL}/data/uhd.json"
+SWEETFOX_REQUEST_TIMEOUT = int(os.getenv("SWEETFOX_REQUEST_TIMEOUT", "20"))
+SWEETFOX_BROWSER_TIMEOUT = int(os.getenv("SWEETFOX_BROWSER_TIMEOUT", "22"))
+SWEETFOX_PROVIDERS = [
+    p.strip()
+    for p in os.getenv("SWEETFOX_PROVIDERS", "").split(",")
+    if p.strip()
+]
+SWEETFOX_BROWSER_MODE = os.getenv("SWEETFOX_BROWSER_MODE", "auto").strip().lower()
+
 # Supported streaming sites with their URL patterns
 SUPPORTED_SITES = {
     "aniworld.to": {"base_url": ANIWORLD_TO, "stream_path": "anime/stream"},
@@ -237,6 +248,8 @@ SUPPORTED_PROVIDERS = (
     "HDFilme",
     "Strmup",
     "GXPlayer",
+    "Dropload",
+    "Supervideo",
 )
 
 #########################################################################################
