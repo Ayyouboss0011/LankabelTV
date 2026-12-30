@@ -225,7 +225,10 @@ class FilmpalastClient:
 
         The site only answers single-token queries (multi-word searches
         return nothing), so we try the full query first and then the
-        longest tokens.
+        longest tokens. The search index is also incomplete (e.g.
+        "iron man" misses ``iron-man``/``iron-man-2`` even though those
+        pages exist), so a canonical-slug guess for the full query runs
+        too and a valid hit is prepended.
         """
         query = (query or "").strip()
         if not query:
@@ -254,7 +257,57 @@ class FilmpalastClient:
                 results.append(item)
             if results:
                 break
+
+        # Slug guess: the canonical /stream/<slug> page for the full query.
+        # The site's own ranking is unreliable (Iron Man 2 sat at position
+        # 31 of 32 for "iron man 2"), so a valid guess always moves to the
+        # front instead of being dedup-skipped.
+        guess = self._slug_guess_item(query)
+        if guess:
+            results = [r for r in results if r.get("url") != guess["url"]]
+            results.insert(0, guess)
+
         return results[:limit]
+
+    @staticmethod
+    def _slugify_query(query: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", query.lower()).strip("-")
+
+    def _slug_guess_item(self, query: str) -> Optional[Dict[str, Any]]:
+        """Fetch /stream/<slug(query)> if it exists and plausibly matches."""
+        slug = self._slugify_query(query)
+        if not slug:
+            return None
+        try:
+            details = self.get_item(f"/stream/{quote_plus(slug)}")
+        except requests.RequestException:
+            return None  # 404s are clean on this site (no homepage trap)
+        if not details:
+            return None
+        # Sanity: the page title must plausibly contain the query
+        norm = lambda s: re.sub(r"[^a-z0-9]+", "", s.lower())  # noqa: E731
+        title_n = norm(details.get("title") or "")
+        query_n = norm(query)
+        tokens = [norm(t) for t in query.split() if len(norm(t)) >= 2]
+        plausible = (
+            query_n and (query_n in title_n or title_n in query_n)
+        ) or (tokens and all(t in title_n for t in tokens))
+        if not plausible:
+            return None
+        return {
+            "name": details.get("title") or slug,
+            "year": details.get("year") or "",
+            "url": details.get("url"),
+            "cover": details.get("cover") or "",
+            "description": details.get("description") or "",
+            "media_type": details.get("media_type") or "movie",
+            "genres": [],
+            "rating": None,
+            "votes": None,
+            "season": details.get("season") or 0,
+            "episode": details.get("episode") or 0,
+            "slug": slug,
+        }
 
     # ------------------------------------------------------------------
     # Item pages
