@@ -79,6 +79,10 @@ export const Search = {
             (this.homeData.german || []).slice(0, 12).forEach(movie => {
                 grid.appendChild(this.createMovieCard(movie, 'streamcloud'));
             });
+        } else if (this.currentShelf === 'filmpalast') {
+            (this.homeData.filmpalast || []).slice(0, 12).forEach(movie => {
+                grid.appendChild(this.createMovieCard(movie, 'filmpalast'));
+            });
         } else {
             (this.homeData.movies || []).slice(0, 12).forEach(movie => {
                 grid.appendChild(this.createMovieCard(movie));
@@ -193,6 +197,7 @@ export const Search = {
             ? 'S.to'
             : anime.site === 'megakino' ? 'MegaKino'
             : anime.site === 'streamcloud' ? 'StreamCloud'
+            : anime.site === 'filmpalast' ? 'Filmpalast'
             : anime.site === 'sweetfox' ? 'SweetFox'
             : anime.site === 'cinelite' ? 'CineLite'
             : anime.site === 'cinejoy' ? 'Cinejoy' : 'AniWorld';

@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](pyproject.toml)
 
-LankabelTV downloads and streams anime from aniworld.to. Series and movies come from serienstream.to (s.to), MegaKino, SweetFox, CineLite and Cinejoy. It ships with a web interface, a command-line client and an interactive menu. Tracked series stay up to date automatically: the system checks for new episodes every hour and queues them for download.
+LankabelTV downloads and streams anime from aniworld.to. Series and movies come from serienstream.to (s.to), MegaKino, SweetFox, CineLite, Cinejoy, StreamCloud and Filmpalast. It ships with a web interface, a command-line client and an interactive menu. Tracked series stay up to date automatically: the system checks for new episodes every hour and queues them for download.
 
 ![LankabelTV web interface](readme_image.png)
 
@@ -20,7 +20,7 @@ LankabelTV downloads and streams anime from aniworld.to. Series and movies come 
 - Title details modal: click any card for backdrop, overview, cast, genres, rating, trailer and images, powered by TMDB (optional for details, required for SweetFox search; configured via `TMDB_API_TOKEN` or `TMDB_API_KEY`).
 - Automatic tracking: tracked series are checked every hour, new episodes are queued for download.
 - Download queue with progress display, pause, cancel and retry.
-- Direct-link extraction for twelve video providers, with a generic yt-dlp fallback for unknown hosts.
+- Direct-link extraction for thirteen video providers, with a generic yt-dlp fallback for unknown hosts.
 - Hostname resolution through Cloudflare DNS (1.1.1.1) with caching.
 - Aniskip integration: intros and outros are skipped during streaming.
 - Syncplay support for watching in sync with others.
@@ -84,8 +84,8 @@ Without further options the interface runs on port 5000 and binds to localhost o
 
 The interface includes:
 
-- A front page with recently added series, anime, movies and German-dubbed movies, switchable via the Series, Anime, Movies and German tabs.
-- Combined search across all catalogues, including StreamCloud (German-dubbed movies) and SweetFox with 4K availability badges.
+- A front page with recently added series, anime, movies and German-dubbed movies, switchable via the Series, Anime, Movies, German and Filmpalast tabs.
+- Combined search across all catalogues, including StreamCloud and Filmpalast (German-dubbed movies and series) and SweetFox with 4K availability badges.
 - Click a title card to open the details modal with images, cast and trailer (TMDB metadata), then continue with "Choose episodes" to download.
 - A download manager with real-time progress and queue control.
 - Trackers: add a series as "Track for new episodes" and the system checks hourly. Language and provider for automatic downloads are configurable.
@@ -98,6 +98,10 @@ The interface includes:
 ![LankabelTV German movie tab](readme_german_tab.png)
 
 *The "German" tab: the newest German-dubbed movies from StreamCloud. The videos are resolved through the devideosrc.co embed API and downloaded via Dropload or Supervideo (1080p) with VOE (720p) as fallback.*
+
+![LankabelTV Filmpalast tab](readme_filmpalast_tab.png)
+
+*The "Filmpalast" tab: the newest German movies and series from Filmpalast. Each item page lists its embed servers inline; the Firestream player is resolved with a headless Chromium session that captures the signed playback URL, VOE (720p) serves as fallback.*
 
 ## Command line
 
@@ -124,7 +128,7 @@ The most important commands:
 
 ## Providers
 
-LankabelTV ships extractors for VOE, GXPlayer, Vidmoly, Filemoon, Vidoza, Streamtape, VidKing, SpeedFiles, LoadX, Doodstream, Strmup and Luluvdo. HDFilme is handled directly through yt-dlp. Which providers an episode offers is decided by the source site. For hosts without a dedicated extractor, the generic yt-dlp fallback applies, also when a dedicated extractor fails.
+LankabelTV ships extractors for VOE, GXPlayer, Vidmoly, Filemoon, Vidoza, Streamtape, VidKing, SpeedFiles, LoadX, Doodstream, Strmup, Luluvdo, Firestream and Supervideo. HDFilme is handled directly through yt-dlp. Which providers an episode offers is decided by the source site. For hosts without a dedicated extractor, the generic yt-dlp fallback applies, also when a dedicated extractor fails.
 
 SweetFox is integrated through `src/aniworld/sources/sweetfox/`; CineLite and Cinejoy live in `src/aniworld/sources/browser_sources.py`. Its catalogue is keyed by TMDB IDs; search and metadata therefore need TMDB credentials. The browser resolver tries the brand players (VidQueen, VidGold, VidMario) for titles/episodes listed in SweetFox's 4K manifest, then the best fallback embeds (VidRift, Vidora, VidLink, VidUp, Cinezo, VidCine, VidBolt, VsEmbed). The highest real video resolution and bitrate wins, not an advertised label. Video and audio are downloaded separately when needed and remuxed to MKV without re-encoding. Providers that switch to DRM are not supported.
 

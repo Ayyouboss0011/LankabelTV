@@ -605,6 +605,48 @@ def fetch_streamcloud_new_movies(limit: int = 12) -> List[Dict]:
         return cache["items"][:limit]
 
 
+# Cache for Filmpalast's new-movies shelf (10 min TTL)
+_FILMPALAST_MOVIES_CACHE: Dict[str, Any] = {"ts": 0.0, "items": []}
+_FILMPALAST_MOVIES_TTL = 600
+
+
+def fetch_filmpalast_new_movies(limit: int = 12) -> List[Dict]:
+    """
+    Fetch the newest German movies from Filmpalast (``/movies/new``).
+
+    Uses the FilmpalastClient. Cached for 10 minutes; serves the stale
+    cache on failure.
+
+    Args:
+        limit: Maximum number of movies to return
+
+    Returns:
+        List of movie dicts (name/year/url/cover/description/media_type/genres/rating)
+    """
+    now = time.time()
+    cache = _FILMPALAST_MOVIES_CACHE
+    if cache["items"] and now - cache["ts"] < _FILMPALAST_MOVIES_TTL:
+        return cache["items"][:limit]
+
+    try:
+        from .filmpalast.filmpalast import FilmpalastClient
+
+        client = FilmpalastClient()
+        movies = [
+            r for r in client.get_new_movies(limit=30)
+            if r.get("media_type") == "movie"
+        ][:limit]
+
+        cache["ts"] = now
+        cache["items"] = movies
+        return movies
+
+    except Exception as err:
+        logging.error("Failed to fetch Filmpalast new movies: %s", err)
+        # Serve stale cache on failure instead of nothing
+        return cache["items"][:limit]
+
+
 def extract_anime_from_carousel(carousel_div):
     """
     Extract anime data from a carousel div section.

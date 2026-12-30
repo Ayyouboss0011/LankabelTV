@@ -128,6 +128,7 @@ export const Download = {
         if (site === 's.to') return this.state.languagePreferences.sto || [];
         if (site === 'megakino') return ['German Dub'];
         if (site === 'streamcloud') return ['German Dub'];
+        if (site === 'filmpalast') return ['German Dub'];
         if (['sweetfox', 'cinejoy', 'cinelite'].includes(site)) return ['Original'];
         return this.state.languagePreferences.aniworld || [];
     },
@@ -137,6 +138,7 @@ export const Download = {
         if (site === 's.to') return this.state.providerPreferences.sto || [];
         if (site === 'megakino') return ['VOE', 'GXPlayer'];
         if (site === 'streamcloud') return ['Dropload', 'Supervideo', 'VOE', 'Doodstream'];
+        if (site === 'filmpalast') return ['Firestream', 'VOE'];
         if (site === 'cinejoy' || site === 'cinelite') return ['Auto'];
         if (site === 'sweetfox') return ['Auto', 'VidQueen', 'VidGold', 'VidMario', 'VidRift', 'Vidora', 'VidLink', 'VidUp', 'Cinezo', 'VidCine', 'VidBolt', 'VsEmbed'];
         return this.state.providerPreferences.aniworld || [];
@@ -163,6 +165,8 @@ export const Download = {
             detectedSite = 'megakino';
         } else if (episodeUrl.startsWith('streamcloud:') || episodeUrl.includes('streamcloud.ws') || episodeUrl.includes('streamcloud.date')) {
             detectedSite = 'streamcloud';
+        } else if (episodeUrl.startsWith('filmpalast:') || episodeUrl.includes('filmpalast.to')) {
+            detectedSite = 'filmpalast';
         } else if (episodeUrl.startsWith('sweetfox:') || episodeUrl.includes('sweetfox.st')) {
             detectedSite = 'sweetfox';
         } else if (episodeUrl.startsWith('cinejoy:') || episodeUrl.includes('cinejoy.pk')) {

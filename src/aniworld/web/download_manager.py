@@ -16,6 +16,10 @@ from ..streamcloud.streamcloud import StreamCloudClient, is_streamcloud_url
 from ..streamcloud.streamcloud_stream_finder import (
     download_stream as streamcloud_download_stream,
 )
+from ..filmpalast.filmpalast import FilmpalastClient, is_filmpalast_url
+from ..filmpalast.filmpalast_stream_finder import (
+    download_stream as filmpalast_download_stream,
+)
 from ..sources.browser_sources import (
     BROWSER_SOURCES,
     get_browser_source_details,
@@ -356,6 +360,7 @@ class DownloadQueueManager:
             if (
                 url_str.startswith("megakino:movie:")
                 or url_str.startswith("streamcloud:movie:")
+                or url_str.startswith("filmpalast:movie:")
                 or "/filme/" in url_str
             ):
                 return True
@@ -382,6 +387,12 @@ class DownloadQueueManager:
                     ep_name = f"Episode {ep_part}" if ep_part.isdigit() else "Episode"
             elif url_str.startswith("streamcloud:"):
                 ep_name = "Movie"
+            elif url_str.startswith("filmpalast:movie:"):
+                ep_name = "Movie"
+            elif url_str.startswith("filmpalast:episode:"):
+                fp_slug = url_str.split(":", 2)[2].rstrip("/").split("/")[-1]
+                ep_m = re.search(r"-s(\d{1,2})e(\d{1,3})$", fp_slug, re.IGNORECASE)
+                ep_name = f"S{int(ep_m.group(1)):02d}E{int(ep_m.group(2)):02d}" if ep_m else "Episode"
             elif is_external_source_url(url_str):
                 parsed = parse_external_url(url_str)
                 ext_ref = parsed[1] if parsed else None
@@ -441,6 +452,10 @@ class DownloadQueueManager:
                 url for url in job["episode_urls"]
                 if str(url).startswith("streamcloud:")
             ]
+            filmpalast_urls = [
+                url for url in job["episode_urls"]
+                if str(url).startswith("filmpalast:")
+            ]
             sweetfox_urls = [
                 url for url in job["episode_urls"]
                 if is_sweetfox_url(url)
@@ -453,12 +468,13 @@ class DownloadQueueManager:
                 url for url in job["episode_urls"]
                 if not str(url).startswith("megakino:")
                 and not str(url).startswith("streamcloud:")
+                and not str(url).startswith("filmpalast:")
                 and not is_sweetfox_url(url)
                 and not parse_browser_source_url(url)
             ]
 
             anime_list = _group_episodes_by_series(regular_urls) if regular_urls else []
-            if not anime_list and not megakino_urls and not streamcloud_urls and not sweetfox_urls and not browser_source_urls:
+            if not anime_list and not megakino_urls and not streamcloud_urls and not filmpalast_urls and not sweetfox_urls and not browser_source_urls:
                 self._update_download_status(queue_id, "failed", error_message="URL processing failed")
                 return
             
@@ -469,6 +485,7 @@ class DownloadQueueManager:
                 sum(len(a.episode_list) for a in anime_list)
                 + len(megakino_urls)
                 + len(streamcloud_urls)
+                + len(filmpalast_urls)
                 + len(sweetfox_urls)
                 + len(browser_source_urls)
             )
@@ -695,6 +712,43 @@ class DownloadQueueManager:
                     logging.error(f"[StreamCloud] critical error: {sc_err}")
                     failed_downloads += 1
                     self._mark_streamcloud_failed(queue_id, sc_url)
+
+            # Filmpalast items (movies + episodes) resolve via the site's
+            # inline server list (Firestream / VOE)
+            for fp_url in filmpalast_urls:
+                if self._stop_event.is_set() or queue_id in self._cancelled_jobs:
+                    break
+
+                with self._queue_lock:
+                    if queue_id in self._active_downloads:
+                        job_ep = next(
+                            (e for e in self._active_downloads[queue_id]["episodes"] if e["url"] == fp_url),
+                            None,
+                        )
+                    else:
+                        job_ep = None
+                if job_ep is None:
+                    continue
+
+                try:
+                    result = self._process_filmpalast_download(
+                        queue_id, fp_url, job, series_download_dir, movie_download_dir
+                    )
+                    if result is None:
+                        # Episode was cancelled by the user - not a failure
+                        continue
+                    if result:
+                        successful_downloads += 1
+                    else:
+                        failed_downloads += 1
+                        self._mark_filmpalast_failed(queue_id, fp_url)
+                        time.sleep(FAILED_EPISODE_BACKOFF)
+                except KeyboardInterrupt:
+                    raise
+                except Exception as fp_err:
+                    logging.error(f"[Filmpalast] critical error: {fp_err}")
+                    failed_downloads += 1
+                    self._mark_filmpalast_failed(queue_id, fp_url)
 
             for sweetfox_url in sweetfox_urls:
                 if self._stop_event.is_set() or queue_id in self._cancelled_jobs:
@@ -1133,6 +1187,162 @@ class DownloadQueueManager:
             return False
 
     def _mark_streamcloud_failed(self, queue_id, original_link):
+        with self._queue_lock:
+            if queue_id in self._active_downloads:
+                for ep_item in self._active_downloads[queue_id]["episodes"]:
+                    if ep_item["url"] == original_link and ep_item["status"] != "cancelled":
+                        ep_item["status"] = "failed"
+
+    def _process_filmpalast_download(self, queue_id, original_link, job, series_download_dir, movie_download_dir):
+        """Resolve a Filmpalast item and download it via Firestream/VOE."""
+        try:
+            # Token formats: filmpalast:movie:<page url> | filmpalast:episode:<page url>
+            token = original_link.split(":", 2)[2]
+            page_url = token.split("::")[0]
+
+            is_episode = original_link.startswith("filmpalast:episode:")
+            download_dir = series_download_dir if is_episode else movie_download_dir
+
+            self._update_download_status(
+                queue_id, "downloading",
+                current_episode="Resolving Filmpalast...",
+                current_episode_progress=0.0,
+            )
+
+            client = FilmpalastClient()
+            details = client.get_item(page_url)
+            if not details:
+                logging.error(f"[Filmpalast] No details found for {page_url}")
+                self._mark_filmpalast_failed(queue_id, original_link)
+                return False
+
+            title = details.get("title") or job["anime_title"]
+            streams = details.get("servers", [])
+
+            if not streams:
+                logging.error(f"[Filmpalast] No servers found for {original_link}")
+                self._mark_filmpalast_failed(queue_id, original_link)
+                return False
+
+            season = int(details.get("season") or 0)
+            episode = int(details.get("episode") or 1)
+
+            # Order providers: explicit user selection first, then site priority
+            ep_config = (job.get("episodes_config") or {}).get(original_link) or {}
+            selected_provider = ep_config.get("provider") or job.get("provider")
+            ordered_streams = self._order_streams(streams, selected_provider)
+            if is_episode:
+                item_label = f"{title} - S{season:02d}E{episode:02d}"
+            else:
+                item_label = f"{title} (Movie)"
+
+            # Show the real title in the queue instead of the page URL
+            with self._queue_lock:
+                if queue_id in self._active_downloads:
+                    for ep_item in self._active_downloads[queue_id]["episodes"]:
+                        if ep_item["url"] == original_link:
+                            ep_item["name"] = item_label
+
+            for stream in ordered_streams:
+                if self._stop_event.is_set() or queue_id in self._cancelled_jobs:
+                    break
+
+                provider = stream["provider"]
+                stream_url = stream["url"]
+
+                def web_progress_callback(d, _provider=provider, _label=item_label):
+                    if self._stop_event.is_set() or queue_id in self._cancelled_jobs:
+                        raise KeyboardInterrupt("Stopped")
+
+                    with self._queue_lock:
+                        if (queue_id, original_link) in self._cancelled_episodes:
+                            self._cancelled_episodes.discard((queue_id, original_link))
+                            raise KeyboardInterrupt("EpCancelled")
+                        if queue_id in self._skip_flags:
+                            self._skip_flags.discard(queue_id)
+                            logging.info(f"[Filmpalast] Skip requested for job {queue_id}")
+                            raise KeyboardInterrupt("Skip")
+
+                    if d["status"] == "downloading":
+                        p = 0.0
+                        if d.get("_percent_str"):
+                            try: p = float(d["_percent_str"].replace("%", ""))
+                            except: pass
+                        if p == 0.0:
+                            db, tb = d.get("downloaded_bytes"), d.get("total_bytes") or d.get("total_bytes_estimate")
+                            if tb: p = (db / tb) * 100
+                        p = min(100.0, max(0.0, p))
+                        s_speed = re.sub(r"\x1b\[[0-9;]*m", "", str(d.get("_speed_str", "N/A"))).strip()
+                        e_eta = re.sub(r"\x1b\[[0-9;]*m", "", str(d.get("_eta_str", "N/A"))).strip()
+                        msg = f"Downloading {_label} via {_provider} - {p:.1f}% | Speed: {s_speed} | ETA: {e_eta}"
+
+                        with self._queue_lock:
+                            if queue_id in self._active_downloads:
+                                self._active_downloads[queue_id]["current_episode"] = msg
+                                self._active_downloads[queue_id]["current_episode_progress"] = float(p)
+                                for ep_item in self._active_downloads[queue_id]["episodes"]:
+                                    if ep_item["url"] == original_link:
+                                        ep_item["status"], ep_item["progress"], ep_item["speed"], ep_item["eta"] = "downloading", p, s_speed if s_speed != "N/A" else "", e_eta if e_eta != "N/A" else ""
+                        self.update_episode_progress(queue_id, p, msg)
+
+                self._update_download_status(
+                    queue_id, "downloading",
+                    current_episode=f"Downloading {item_label} via {provider}",
+                    current_episode_progress=0.0,
+                )
+
+                try:
+                    success = filmpalast_download_stream(
+                        stream_url,
+                        title,
+                        "de",
+                        provider,
+                        season=season,
+                        episode=episode,
+                        web_progress_callback=web_progress_callback,
+                        output_dir=download_dir,
+                    )
+                except KeyboardInterrupt as ki:
+                    if str(ki) == "Skip":
+                        logging.info("[Filmpalast] Skipping current stream as requested")
+                        continue
+                    if str(ki) == "EpCancelled":
+                        with self._queue_lock:
+                            if queue_id in self._active_downloads:
+                                for ep_item in self._active_downloads[queue_id]["episodes"]:
+                                    if ep_item["url"] == original_link:
+                                        ep_item["status"] = "cancelled"
+                        return None
+                    raise ki
+                except Exception as stream_err:
+                    logging.warning(f"[Filmpalast] Provider '{provider}' failed for {item_label}: {stream_err}")
+                    continue
+
+                if success:
+                    completed = job.get("completed_episodes", 0) + 1
+                    with self._queue_lock:
+                        if queue_id in self._active_downloads:
+                            for ep_item in self._active_downloads[queue_id]["episodes"]:
+                                if ep_item["url"] == original_link:
+                                    ep_item["status"], ep_item["progress"] = "completed", 100.0
+                    self._update_download_status(
+                        queue_id, "downloading",
+                        completed_episodes=completed,
+                        current_episode=f"Completed {item_label}",
+                        current_episode_progress=100.0,
+                    )
+                    return True
+
+            self._mark_filmpalast_failed(queue_id, original_link)
+            return False
+
+        except KeyboardInterrupt:
+            raise
+        except Exception as e:
+            logging.error(f"[Filmpalast] processing error: {e}")
+            return False
+
+    def _mark_filmpalast_failed(self, queue_id, original_link):
         with self._queue_lock:
             if queue_id in self._active_downloads:
                 for ep_item in self._active_downloads[queue_id]["episodes"]:

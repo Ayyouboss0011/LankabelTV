@@ -337,6 +337,35 @@ def live_checks(max_episodes=2, timeout=CALL_TIMEOUT_S) -> Dict[str, Any]:
                                 f"Dropload m3u8 for {movies[0].get('name')}")
         except Exception as err:
             notes.append(f"STREAMCLOUD FAIL: {type(err).__name__}: {err}")
+
+        # Filmpalast bonus: movie list + item page server parsing must work
+        try:
+            from aniworld.search import fetch_filmpalast_new_movies
+            from aniworld.filmpalast.filmpalast import FilmpalastClient
+
+            movies, err = _call_with_timeout(
+                executor, lambda: fetch_filmpalast_new_movies(limit=1), timeout)
+            if err or not movies:
+                notes.append(f"FILMPALAST FAIL: movie list: {err or 'empty'}")
+            else:
+                details, err = _call_with_timeout(
+                    executor,
+                    lambda: FilmpalastClient().get_item(movies[0]["url"]),
+                    timeout,
+                )
+                if err or not details:
+                    notes.append(
+                        f"FILMPALAST FAIL: item for {movies[0].get('url')}: {err or 'empty'}")
+                elif not details.get("servers"):
+                    notes.append(
+                        f"FILMPALAST FAIL: no servers for {movies[0].get('name')}")
+                else:
+                    notes.append(
+                        f"FILMPALAST OK: {len(details['servers'])} servers "
+                        f"({', '.join(s['provider'] for s in details['servers'])}) "
+                        f"for {details.get('title') or movies[0].get('name')}")
+        except Exception as err:
+            notes.append(f"FILMPALAST FAIL: {type(err).__name__}: {err}")
     finally:
         executor.shutdown(wait=False)  # hung threads are killed via os._exit below
 

@@ -597,6 +597,24 @@ class WebApp:
                             result["link"] = result.get("url", "")
                         return sc_results
 
+                    def get_filmpalast_results():
+                        """Search Filmpalast (German movies + series) and normalise fields."""
+                        try:
+                            from ..filmpalast.filmpalast import FilmpalastClient
+
+                            client = FilmpalastClient()
+                            fp_results = client.search(keyword)
+                        except Exception as e:
+                            logging.warning(f"Failed to fetch from filmpalast: {e}")
+                            return []
+
+                        for result in fp_results:
+                            result["site"] = "filmpalast"
+                            result["base_url"] = ""
+                            result["stream_path"] = ""
+                            result["link"] = result.get("url", "")
+                        return fp_results
+
                     def get_browser_results(source_key, limit=20):
                         """Search a TMDB-keyed browser source."""
                         try:
@@ -630,6 +648,7 @@ class WebApp:
                         mega_results = get_megakino_results()
                         sweetfox_results = get_sweetfox_results()
                         streamcloud_results = get_streamcloud_results()
+                        filmpalast_results = get_filmpalast_results()
                         for source_key in BROWSER_SOURCES:
                             browser_results.extend(
                                 get_browser_results(source_key, limit=6)
@@ -652,6 +671,13 @@ class WebApp:
                             if sc_url and sc_url not in seen_slugs:
                                 all_results.append(sc)
                                 seen_slugs.add(sc_url)
+
+                        # Add Filmpalast results (German movies + series)
+                        for fp in filmpalast_results:
+                            fp_url = fp.get("link", "")
+                            if fp_url and fp_url not in seen_slugs:
+                                all_results.append(fp)
+                                seen_slugs.add(fp_url)
 
                         for sweetfox in sweetfox_results:
                             sweetfox_url = sweetfox.get("link", "")
@@ -714,6 +740,10 @@ class WebApp:
                     elif site == "streamcloud":
                         # StreamCloud search (German-dubbed movies)
                         return get_streamcloud_results()
+
+                    elif site == "filmpalast":
+                        # Filmpalast search (German movies + series)
+                        return get_filmpalast_results()
 
                     elif site == "sweetfox":
                         return get_sweetfox_results()
@@ -916,6 +946,29 @@ class WebApp:
                             {"success": False, "error": f"Failed to fetch providers: {str(e)}"}
                         ), 500
 
+                # Filmpalast items resolve via their inline server list
+                if str(episode_url).startswith("filmpalast:"):
+                    try:
+                        from ..filmpalast.filmpalast import FilmpalastClient
+
+                        page_url = episode_url.split(":", 2)[2]
+                        details = FilmpalastClient().get_item(page_url)
+                        providers = list(dict.fromkeys(
+                            s["provider"] for s in (details or {}).get("servers", [])
+                        ))
+                        return jsonify({
+                            "success": True,
+                            "providers": providers or ["Firestream"],
+                            "languages": ["German Dub"],
+                            "provider_data": {},
+                            "language_codes": ["de"],
+                        })
+                    except Exception as e:
+                        logging.error(f"Failed to fetch Filmpalast providers: {e}")
+                        return jsonify(
+                            {"success": False, "error": f"Failed to fetch providers: {str(e)}"}
+                        ), 500
+
                 try:
                     # Initialize Episode to fetch providers
                     # This will fetch the HTML and extract providers/languages
@@ -1092,6 +1145,10 @@ class WebApp:
                         url for url in episode_urls
                         if str(url).startswith("streamcloud:")
                     ]
+                    filmpalast_urls = [
+                        url for url in episode_urls
+                        if str(url).startswith("filmpalast:")
+                    ]
                     external_urls = [
                         url for url in episode_urls
                         if is_external_source_url(url)
@@ -1100,6 +1157,7 @@ class WebApp:
                         url for url in episode_urls
                         if not str(url).startswith("megakino:")
                         and not str(url).startswith("streamcloud:")
+                        and not str(url).startswith("filmpalast:")
                         and not is_external_source_url(url)
                     ]
 
@@ -1110,6 +1168,7 @@ class WebApp:
                         sum(len(anime.episode_list) for anime in anime_list)
                         + len(megakino_urls)
                         + len(streamcloud_urls)
+                        + len(filmpalast_urls)
                         + len(external_urls)
                     )
                 except Exception as e:
@@ -1497,6 +1556,10 @@ class WebApp:
                         StreamCloudClient,
                         is_streamcloud_url,
                     )
+                    from ..filmpalast.filmpalast import (
+                        FilmpalastClient,
+                        is_filmpalast_url,
+                    )
 
                     if is_sweetfox_url(series_url):
                         ref = parse_sweetfox_url(series_url)
@@ -1624,6 +1687,59 @@ class WebApp:
                             return episodes_by_season, [], f"streamcloud-{slug}"
 
                         return {}, [], "streamcloud-not-found"
+
+                    # Handle Filmpalast content (German movies + episodes)
+                    if is_filmpalast_url(series_url):
+                        page_url = series_url
+                        if page_url.startswith("filmpalast:"):
+                            page_url = page_url.split(":", 2)[2]
+                        page_url = page_url.split("::")[0]
+
+                        slug = page_url.rstrip("/").split("/")[-1] or "movie"
+                        language_name = "German Dub"
+
+                        try:
+                            client = FilmpalastClient()
+                            details = client.get_item(page_url)
+                        except Exception as e:
+                            logging.error(f"Filmpalast details failed: {e}")
+                            details = None
+
+                        if details:
+                            resolved_url = details.get("url") or page_url
+                            providers = list(dict.fromkeys(
+                                s["provider"] for s in details.get("servers", [])
+                            ))
+                            is_episode = details.get("media_type") == "episode"
+                            if is_episode:
+                                season = int(details.get("season") or 1)
+                                episode_num = int(details.get("episode") or 1)
+                                episodes_by_season = {
+                                    season: [{
+                                        "season": season,
+                                        "episode": episode_num,
+                                        "title": details.get("title") or (title or f"Episode {episode_num}"),
+                                        "url": f"filmpalast:episode:{resolved_url}",
+                                        "languages": [language_name],
+                                        "language_codes": ["de"],
+                                        "providers": providers or ["Firestream"],
+                                    }]
+                                }
+                            else:
+                                episodes_by_season = {
+                                    0: [{
+                                        "season": 0,
+                                        "episode": 1,
+                                        "title": details.get("title") or (title or "Movie"),
+                                        "url": f"filmpalast:movie:{resolved_url}",
+                                        "languages": [language_name],
+                                        "language_codes": ["de"],
+                                        "providers": providers or ["Firestream"],
+                                    }]
+                                }
+                            return episodes_by_season, [], f"filmpalast-{slug}"
+
+                        return {}, [], "filmpalast-not-found"
 
                     # Extract slug and site using existing functions
                     _site = _detect_site_from_url(series_url)
@@ -1776,13 +1892,15 @@ class WebApp:
                     fetch_sto_new_episodes,
                     fetch_megakino_new_movies,
                     fetch_streamcloud_new_movies,
+                    fetch_filmpalast_new_movies,
                 )
 
                 anime_data = fetch_popular_and_new_anime()
 
                 # Front page shelves: new series first (serienstream.to feed),
                 # then new anime (aniworld.to), then recent movies (MegaKino),
-                # then newest German-dubbed movies (StreamCloud).
+                # then newest German-dubbed movies (StreamCloud), then the
+                # newest Filmpalast movies.
                 def _safe_shelf(fn, default):
                     try:
                         return fn()
@@ -1794,6 +1912,7 @@ class WebApp:
                 anime = _safe_shelf(lambda: (anime_data.get("new") or [])[:8], [])
                 movies = _safe_shelf(lambda: fetch_megakino_new_movies(limit=12), [])
                 german = _safe_shelf(lambda: fetch_streamcloud_new_movies(limit=12), [])
+                filmpalast = _safe_shelf(lambda: fetch_filmpalast_new_movies(limit=12), [])
 
                 return jsonify(
                     {
@@ -1802,6 +1921,7 @@ class WebApp:
                         "anime": anime,
                         "movies": movies,
                         "german": german,
+                        "filmpalast": filmpalast,
                     }
                 )
             except Exception as e:

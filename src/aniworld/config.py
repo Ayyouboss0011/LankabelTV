@@ -23,6 +23,10 @@ from urllib3.util import connection
 ANIWORLD_TO = "https://aniworld.to"
 S_TO = "https://serienstream.to"
 MEGAKINO_BASE_URL = os.getenv("MEGAKINO_BASE_URL", "https://megakino23.com").rstrip("/")
+# Filmpalast (German movies/series, DNS-blocked in DE but reachable from
+# our infrastructure). No trusted mirrors: known ".la/.one" look-alikes are
+# flagged as fakes by the community lists.
+FILMPALAST_BASE_URL = os.getenv("FILMPALAST_BASE_URL", "https://filmpalast.to").rstrip("/")
 # Candidate domains for MegaKino. The site rotates its domain regularly
 # (e.g. megakino23.com -> megakino24.com); when the base URL no longer
 # responds, these are probed (in order) and the live one is adopted.
@@ -250,6 +254,7 @@ SUPPORTED_PROVIDERS = (
     "GXPlayer",
     "Dropload",
     "Supervideo",
+    "Firestream",
 )
 
 #########################################################################################
