@@ -100,10 +100,17 @@
 
             <div class="filter-section" id="filter-section" style="display: none;">
                 <span class="filter-label" id="filter-label">Filter results</span>
-                <div class="filter-options" role="group" aria-labelledby="filter-label">
-                    <button class="filter-btn active" type="button" data-filter="all" aria-pressed="true">All</button>
-                    <button class="filter-btn" type="button" data-filter="series" aria-pressed="false">Series</button>
-                    <button class="filter-btn" type="button" data-filter="movies" aria-pressed="false">Movies</button>
+                <div class="filter-groups">
+                    <div class="filter-options" role="group" aria-labelledby="filter-label">
+                        <button class="filter-btn active" type="button" data-filter="all" aria-pressed="true">All</button>
+                        <button class="filter-btn" type="button" data-filter="series" aria-pressed="false">Series</button>
+                        <button class="filter-btn" type="button" data-filter="movies" aria-pressed="false">Movies</button>
+                    </div>
+                    <div class="filter-options" id="lang-filter-options" role="group" aria-label="Filter by language">
+                        <button class="filter-btn lang-btn active" type="button" data-lang="all" aria-pressed="true">All languages</button>
+                        <button class="filter-btn lang-btn" type="button" data-lang="german" aria-pressed="false">German</button>
+                        <button class="filter-btn lang-btn" type="button" data-lang="original" aria-pressed="false">Original</button>
+                    </div>
                 </div>
             </div>
 

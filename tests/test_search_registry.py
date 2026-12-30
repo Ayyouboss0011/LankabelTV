@@ -58,6 +58,18 @@ def test_registry_shape():
     check("registry: labels map", source_labels().get("s.to") == "S.to")
 
 
+def test_registry_languages():
+    german = {s.key for s in SEARCH_SOURCES if s.is_german}
+    expected_german = {"aniworld.to", "s.to", "megakino", "streamcloud", "filmpalast"}
+    check("languages: german sources", german == expected_german, str(german))
+    check("languages: aniworld is german", SEARCH_SOURCE_BY_KEY["aniworld.to"].is_german)
+    check("languages: aniworld de+en", set(SEARCH_SOURCE_BY_KEY["aniworld.to"].languages) == {"de", "en"})
+    check("languages: streamcloud de only", set(SEARCH_SOURCE_BY_KEY["streamcloud"].languages) == {"de"})
+    check("languages: sweetfox original", not SEARCH_SOURCE_BY_KEY["sweetfox"].is_german)
+    check("languages: cinejoy original", not SEARCH_SOURCE_BY_KEY["cinejoy"].is_german)
+    check("languages: cinelite original", not SEARCH_SOURCE_BY_KEY["cinelite"].is_german)
+
+
 def test_resolve_site():
     check("resolve: both -> unified", resolve_site("both") == ("unified", None))
     check("resolve: all -> unified", resolve_site("all") == ("unified", None))
@@ -134,6 +146,7 @@ def test_search_all_timeout():
 def main():
     tests = [
         test_registry_shape,
+        test_registry_languages,
         test_resolve_site,
         test_search_source_limit_and_errors,
         test_search_all_merge_order_and_dedup,

@@ -720,6 +720,14 @@ h3 {
   color: var(--color-paper, #fff);
 }
 
+.filter-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
 .filter-section {
   display: flex;
   align-items: center;
@@ -985,6 +993,50 @@ h3 {
   font-size: 0.68rem;
   font-weight: 700;
   line-height: 1.35;
+}
+
+/* German-source marker on result cards (German flag colours). */
+.de-badge {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: linear-gradient(to bottom, #000 0% 33%, #dd0000 33% 66%, #ffce00 66% 100%);
+  color: transparent;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.35;
+  position: relative;
+  min-width: 20px;
+  text-align: center;
+}
+
+.de-badge::after {
+  content: "DE";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
+  letter-spacing: 0.02em;
+}
+
+.source-chip-de {
+  margin-left: var(--space-3xs, 3px);
+  padding: 0 4px;
+  border-radius: 3px;
+  background: linear-gradient(to bottom, #1a1a1a 0% 33%, #dd0000 33% 66%, #ffce00 66% 100%);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+}
+
+:root[data-theme="light"] .source-chip-de {
+  color: #fff;
 }
 
 .release-date {

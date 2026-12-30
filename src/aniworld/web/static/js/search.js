@@ -27,12 +27,14 @@ export const Search = {
     currentResults: [],
     currentFilter: 'all',
     currentSourceFilter: 'all',
+    currentLangFilter: 'all',
     sourceLabels: {},
+    germanSources: {},
     homeData: null,
     currentShelf: 'series',
 
     init() {
-        const filterBtns = document.querySelectorAll('.filter-btn');
+        const filterBtns = document.querySelectorAll('.filter-btn:not(.lang-btn)');
         filterBtns.forEach(btn => {
             btn.addEventListener('click', () => {
                 filterBtns.forEach(b => {
@@ -42,6 +44,20 @@ export const Search = {
                 btn.classList.add('active');
                 btn.setAttribute('aria-pressed', 'true');
                 this.currentFilter = btn.dataset.filter;
+                this.applyFilter();
+            });
+        });
+
+        const langBtns = document.querySelectorAll('.lang-btn');
+        langBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                langBtns.forEach(b => {
+                    b.classList.remove('active');
+                    b.setAttribute('aria-pressed', 'false');
+                });
+                btn.classList.add('active');
+                btn.setAttribute('aria-pressed', 'true');
+                this.currentLangFilter = btn.dataset.lang;
                 this.applyFilter();
             });
         });
@@ -111,8 +127,14 @@ export const Search = {
 
         this.currentFilter = 'all';
         this.currentSourceFilter = 'all';
-        document.querySelectorAll('.filter-btn').forEach(button => {
+        this.currentLangFilter = 'all';
+        document.querySelectorAll('.filter-btn:not(.lang-btn)').forEach(button => {
             const isAll = button.dataset.filter === 'all';
+            button.classList.toggle('active', isAll);
+            button.setAttribute('aria-pressed', String(isAll));
+        });
+        document.querySelectorAll('.lang-btn').forEach(button => {
+            const isAll = button.dataset.lang === 'all';
             button.classList.toggle('active', isAll);
             button.setAttribute('aria-pressed', String(isAll));
         });
@@ -133,7 +155,11 @@ export const Search = {
                 this.currentResults = data.results || [];
                 if (Array.isArray(data.sources)) {
                     this.sourceLabels = {};
-                    data.sources.forEach(s => { this.sourceLabels[s.key] = s.label; });
+                    this.germanSources = {};
+                    data.sources.forEach(s => {
+                        this.sourceLabels[s.key] = s.label;
+                        this.germanSources[s.key] = !!s.german;
+                    });
                 }
                 this.applyFilter();
                 if (this.elements.filterSection) this.elements.filterSection.style.display = 'flex';
@@ -181,8 +207,25 @@ export const Search = {
         if (this.currentSourceFilter !== 'all') {
             filtered = filtered.filter(result => (result.site || 'aniworld.to') === this.currentSourceFilter);
         }
+        if (this.currentLangFilter !== 'all') {
+            const wantGerman = this.currentLangFilter === 'german';
+            filtered = filtered.filter(result =>
+                this.isGermanSite(result.site) === wantGerman
+            );
+        }
         this.renderSourceFilters();
         this.displaySearchResults(filtered);
+    },
+
+    /** True when the given result site is a German source (per backend registry). */
+    isGermanSite(site) {
+        const key = site || 'aniworld.to';
+        if (key in this.germanSources) return this.germanSources[key];
+        return this.fallbackGermanSources().has(key);
+    },
+
+    fallbackGermanSources() {
+        return new Set(['aniworld.to', 's.to', 'megakino', 'streamcloud', 'filmpalast']);
     },
 
     /**
@@ -217,7 +260,10 @@ export const Search = {
             chip.dataset.source = key;
             chip.setAttribute('aria-pressed', String(isActive));
             const countHtml = count === null ? '' : ` <span class="source-chip-count">${count}</span>`;
-            chip.innerHTML = `${escapeHtml(label)}${countHtml}`;
+            const deHtml = key !== 'all' && this.isGermanSite(key)
+                ? ' <span class="source-chip-de" title="German audio or subtitles">DE</span>'
+                : '';
+            chip.innerHTML = `${escapeHtml(label)}${deHtml}${countHtml}`;
             chip.addEventListener('click', () => {
                 this.currentSourceFilter = key;
                 this.applyFilter();
@@ -277,6 +323,9 @@ export const Search = {
         const isMovie = anime.media_type === 'movie';
         const sourceLabel = this.sourceLabels[anime.site] || this.fallbackSourceLabel(anime.site);
         const typeLabel = isMovie ? 'Movie' : 'Series';
+        const deBadge = this.isGermanSite(anime.site)
+            ? '<span class="de-badge" title="German audio or subtitles available">DE</span>'
+            : '';
 
         card.innerHTML = `
             <div class="anime-card-poster">
@@ -287,6 +336,7 @@ export const Search = {
             <div class="anime-card-content">
                 <div class="anime-card-meta">
                     <span class="site-badge ${escapeHtml(anime.site || 'aniworld.to').replace('.', '-')}">${sourceLabel}</span>
+                    ${deBadge}
                     ${anime.is_uhd ? `<span class="uhd-badge" title="4K available">4K</span>` : ''}
                     ${anime.release_date ? `<span class="release-date">${escapeHtml(anime.release_date)}</span>` : ''}
                     ${anime.rating ? `<span class="card-rating" title="Rating"><i class="fas fa-star" aria-hidden="true"></i> ${parseFloat(anime.rating).toFixed(1)}</span>` : ''}

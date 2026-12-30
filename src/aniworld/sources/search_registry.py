@@ -52,6 +52,15 @@ class SearchSource:
     kind: str  # "site" | "catalog" | "browser" (informational)
     search: Callable[[str], List[Dict[str, Any]]]
     limit: int = 20  # max results kept from this source per search
+    # Audio/subtitle languages the catalogue offers, e.g. ("de", "en") for
+    # German dub/sub plus English, or ("original",) for foreign-language
+    # catalogues without German. Drives the DE badge and language filter.
+    languages: Tuple[str, ...] = ("original",)
+
+    @property
+    def is_german(self) -> bool:
+        """True when the catalogue offers German audio or subtitles."""
+        return "de" in self.languages
 
 
 # ----------------------------------------------------------------------
@@ -153,11 +162,22 @@ def _make_browser_search(source_key: str):
 # ----------------------------------------------------------------------
 
 SEARCH_SOURCES: List[SearchSource] = [
-    SearchSource("aniworld.to", "AniWorld", "site", _search_aniworld, limit=15),
-    SearchSource("s.to", "S.to", "site", _search_sto, limit=15),
-    SearchSource("megakino", "MegaKino", "catalog", _search_megakino, limit=20),
-    SearchSource("streamcloud", "StreamCloud", "catalog", _search_streamcloud, limit=15),
-    SearchSource("filmpalast", "Filmpalast", "catalog", _search_filmpalast, limit=15),
+    # German dub + German sub + English sub (aniworld language codes 1/2/3).
+    SearchSource("aniworld.to", "AniWorld", "site", _search_aniworld, limit=15,
+                 languages=("de", "en")),
+    # German dub + English dub + German sub.
+    SearchSource("s.to", "S.to", "site", _search_sto, limit=15,
+                 languages=("de", "en")),
+    # German movies and series portal.
+    SearchSource("megakino", "MegaKino", "catalog", _search_megakino, limit=20,
+                 languages=("de",)),
+    # German-only catalogue (German-dubbed movies).
+    SearchSource("streamcloud", "StreamCloud", "catalog", _search_streamcloud, limit=15,
+                 languages=("de",)),
+    # German movies + series site.
+    SearchSource("filmpalast", "Filmpalast", "catalog", _search_filmpalast, limit=15,
+                 languages=("de",)),
+    # TMDB-keyed catalogues: original audio, no German guarantee.
     SearchSource("sweetfox", "SweetFox", "catalog", _search_sweetfox, limit=15),
     SearchSource("cinejoy", "Cinejoy", "browser", _make_browser_search("cinejoy"), limit=8),
     SearchSource("cinelite", "CineLite", "browser", _make_browser_search("cinelite"), limit=8),

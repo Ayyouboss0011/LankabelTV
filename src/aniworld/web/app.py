@@ -645,7 +645,13 @@ class WebApp:
                         # Registry of all searchable sources, so the UI can
                         # render source filters without hardcoded lists.
                         "sources": [
-                            {"key": s.key, "label": s.label, "kind": s.kind}
+                            {
+                                "key": s.key,
+                                "label": s.label,
+                                "kind": s.kind,
+                                "languages": list(s.languages),
+                                "german": s.is_german,
+                            }
                             for s in SEARCH_SOURCES
                         ],
                         "source_errors": source_errors,
@@ -661,14 +667,20 @@ class WebApp:
         @self.app.route("/api/search-sources")
         @self._require_api_auth
         def api_search_sources():
-            """List every registered search source (key + label)."""
+            """List every registered search source (key + label + languages)."""
             from ..sources.search_registry import SEARCH_SOURCES
 
             return jsonify(
                 {
                     "success": True,
                     "sources": [
-                        {"key": s.key, "label": s.label, "kind": s.kind}
+                        {
+                            "key": s.key,
+                            "label": s.label,
+                            "kind": s.kind,
+                            "languages": list(s.languages),
+                            "german": s.is_german,
+                        }
                         for s in SEARCH_SOURCES
                     ],
                 }

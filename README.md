@@ -85,7 +85,8 @@ Without further options the interface runs on port 5000 and binds to localhost o
 The interface includes:
 
 - A front page with recently added series, anime, movies and German-dubbed movies, switchable via the Series, Anime, Movies, German and Filmpalast tabs.
-- Unified search: one query searches every registered catalogue in parallel (aniworld.to, serienstream.to, MegaKino, StreamCloud, Filmpalast, SweetFox, CineLite, Cinejoy). No source has to be picked up front; after the search, source filter chips with result counts narrow the list down, next to the series/movie filter.
+- Unified search: one query searches every registered source in parallel (aniworld.to, serienstream.to, MegaKino, StreamCloud, Filmpalast, SweetFox, CineLite, Cinejoy). No source has to be picked up front; after the search, source filter chips with result counts narrow the list down, next to the series/movie filter.
+- German sources at a glance: every catalogue declares its languages in the registry (German dub/sub for AniWorld, S.to, MegaKino, StreamCloud and Filmpalast; original audio for SweetFox, CineLite and Cinejoy). German results carry a DE flag badge, source chips are marked, and a language filter (All languages / German / Original) narrows the results.
 - Extensible sources: a new catalogue is added with a single entry in `src/aniworld/sources/search_registry.py` — the API and the filter chips pick it up automatically, no frontend change needed.
 - Click a title card to open the details modal with images, cast and trailer (TMDB metadata), then continue with "Choose episodes" to download.
 - A download manager with real-time progress and queue control.
@@ -95,6 +96,10 @@ The interface includes:
 ![LankabelTV unified search](readme_unified_search.png)
 
 *The unified search: one query hits all catalogues in parallel. The "Sources" chip row (with per-source result counts) filters the combined results — replacing the old per-source radio selection.*
+
+![LankabelTV German source markers](readme_de_markers.png)
+
+*German sources at a glance: every catalogue declares its languages in the registry. German results (AniWorld, S.to, MegaKino, StreamCloud, Filmpalast) carry a DE flag badge on the card and on the source chip, and the language filter (All languages / German / Original) narrows the results to German audio or subtitles.*
 
 ![LankabelTV title details modal](readme_details_modal.png)
 
