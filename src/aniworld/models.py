@@ -924,6 +924,19 @@ class Episode:
                 if provider_name:
                     provider_name = self._normalize_provider_name(provider_name)
 
+                # s.to renders placeholder buttons for some entries
+                # (data-provider-name="Provider", text "Anbieter",
+                # data-auto-embed="0") whose /r?t= gate answers 410 Gone.
+                # They are not real stream sources: drop generic names and
+                # any non-auto-embed entry that is not a known provider.
+                if provider_name:
+                    _pn_lower = provider_name.strip().lower()
+                    _auto_embed = (button.get("data-auto-embed") or "1").strip()
+                    if _pn_lower in {"provider", "anbieter"} or (
+                        _auto_embed == "0" and provider_name not in SUPPORTED_PROVIDERS
+                    ):
+                        continue
+
                 if redirect_path and lang_key_str and lang_key_str.isdigit() and provider_name:
                     lang_key = int(lang_key_str)
                     redirect_url = f"{self.base_url}{redirect_path}"

@@ -115,6 +115,27 @@ if isinstance(mk, list) and mk:
     )
     check("megakino movie cover", str(m0.get("cover", "")).startswith("http"), m0.get("cover"))
 
+# ---------- 8. Placeholder provider filter (s.to "Anbieter" artifact) ----------
+# s.to renders placeholder buttons (data-provider-name="Provider", text
+# "Anbieter", data-auto-embed="0") whose /r?t= gate answers 410 Gone.
+# The parser must drop them; known providers with auto-embed="0" stay.
+class _FakeHtmlResponse:
+    def __init__(self, content: bytes):
+        self.content = content
+
+_ph_html = b"""<html><body>
+<button class="link-box" type="button" data-play-url="/r?t=real" data-language-id="1" data-provider-name="VOE" data-auto-embed="1">VOE</button>
+<button class="link-box" type="button" data-play-url="/r?t=dead" data-language-id="2" data-provider-name="Provider" data-auto-embed="0"><span class="text-white ms-1">Anbieter</span></button>
+<button class="link-box" type="button" data-play-url="/r?t=known" data-language-id="1" data-provider-name="LoadX" data-auto-embed="0">LoadX</button>
+</body></html>"""
+ep_ph = Episode(link="https://serienstream.to/serie/filter-test/staffel-1/episode-1", site="s.to", html=_FakeHtmlResponse(_ph_html))
+_ph_providers = ep_ph._get_providers_from_html()
+check(
+    "placeholder provider filtered",
+    set(_ph_providers) == {"VOE", "LoadX"},
+    _ph_providers,
+)
+
 # ---------- Summary ----------
 failed = [r for r in results if not r[1]]
 print("=" * 60)
