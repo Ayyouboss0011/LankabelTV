@@ -229,9 +229,11 @@ export const Search = {
     },
 
     /**
-     * Render one filter chip per source that actually contributed results.
-     * The chip list is derived from the results themselves (labels come from
-     * the backend registry), so new providers show up automatically.
+     * Render one filter chip per REGISTERED source, always — regardless of
+     * whether it contributed results to the current search. Sources without
+     * results still show up (count 0) so every provider stays selectable.
+     * Registry order is kept stable; leftover sites found in the results are
+     * appended, so new providers show up automatically.
      */
     renderSourceFilters() {
         const section = this.elements.sourceFilterSection;
@@ -245,8 +247,10 @@ export const Search = {
         });
 
         container.innerHTML = '';
-        if (counts.size <= 1) {
-            // Nothing to filter — hide the whole row.
+        const registryKeys = Object.keys(this.sourceLabels);
+        const extraKeys = [...counts.keys()].filter(key => !registryKeys.includes(key)).sort();
+        if (registryKeys.length === 0 && extraKeys.length === 0) {
+            // Nothing known to filter — hide the whole row.
             section.style.display = 'none';
             this.currentSourceFilter = 'all';
             return;
@@ -274,15 +278,11 @@ export const Search = {
         container.appendChild(
             makeChip('all', 'All sources', this.currentResults.length, this.currentSourceFilter === 'all')
         );
-        // Registry order first (stable), then any leftover sites.
-        const registryKeys = Object.keys(this.sourceLabels);
-        const ordered = [
-            ...registryKeys.filter(key => counts.has(key)),
-            ...[...counts.keys()].filter(key => !registryKeys.includes(key)).sort()
-        ];
+        // All registered sources first (stable), then any leftover sites.
+        const ordered = [...registryKeys, ...extraKeys];
         ordered.forEach(key => {
             const label = this.sourceLabels[key] || this.fallbackSourceLabel(key);
-            container.appendChild(makeChip(key, label, counts.get(key), this.currentSourceFilter === key));
+            container.appendChild(makeChip(key, label, counts.get(key) || 0, this.currentSourceFilter === key));
         });
     },
 
